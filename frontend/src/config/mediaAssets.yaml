@@ -1,0 +1,13 @@
+# ==============================================================================
+# AADHUNIK WATER CARE SERVICES - CENTRALIZED MEDIA ASSETS CONFIG
+# Place inside: frontend/src/config/mediaAssets.yaml (and/or frontend/public/mediaAssets.yaml)
+# ==============================================================================
+
+media_assets:
+  aadhunik_logo: "https://res.cloudinary.com/jt0blqgn/image/upload/v1797140774/Picsart_26-12-12_16-07-22-990.png"
+  web_image: "https://res.cloudinary.com/jt0blqgn/image/upload/v1797141422/936787161_1796918269238800.png"
+  web_video: "https://res.cloudinary.com/jt0blqgn/video/upload/v1797140788/video_20261210_215018.mp4"
+  clients:
+    phoenix_mall_image: "https://res.cloudinary.com/jt0blqgn/image/upload/v1797140888/IMG_20261212_192103.png"
+    brilliant_convention_image: "https://res.cloudinary.com/jt0blqgn/image/upload/v1797140888/IMG_20261212_191934.png"
+    vaishnav_image: "https://res.cloudinary.com/jt0blqgn/image/upload/v1797140891/IMG_20261212_191854.png"

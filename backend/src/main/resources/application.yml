@@ -1,0 +1,55 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: aadhunik-water-care-erp
+  datasource:
+    url: jdbc:postgresql://localhost:5432/aadhunik_db
+    username: postgres
+    password: admin
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: aadhunikwater@gmail.com
+    password: ymtd ygfi iurr qzqo
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+app:
+  admin:
+    username: "admin"
+    password: "aadhunik@2026"
+  features:
+    promotional-banner: true
+    owner-default-banner: true
+    kanban-site-board: true
+    cdr-generation: true
+    auto-purge-15-days: true
+    owner-ten-day-digest: true
+  storage:
+    upload-dir: ./uploads/bills
+  owner:
+    phone: "+919993096959"
+    email: "aadhunikwater@gmail.com"
+
+
+google:
+  gbp:
+    client-id: ${GBP_CLIENT_ID:YOUR_CLIENT_ID}
+    client-secret: ${GBP_CLIENT_SECRET:YOUR_CLIENT_SECRET}
+    refresh-token: ${GBP_REFRESH_TOKEN:YOUR_REFRESH_TOKEN}
+    account-id: ${GBP_ACCOUNT_ID:YOUR_ACCOUNT_ID}
+    location-id: ${GBP_LOCATION_ID:YOUR_LOCATION_ID}
