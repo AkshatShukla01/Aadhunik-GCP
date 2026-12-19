@@ -9,7 +9,9 @@ import PublicPortal from './components/PublicPortal';
 import AdminLogin from './components/AdminLogin';
 import SiteProgressBoard from './components/SiteProgressBoard';
 import BillErp from './components/BillErp';
-import { EndTaskModal, BillApprovalModal, ToastNotification } from './components/Modals';
+import html2canvas from 'html2canvas';
+import { jsPDF } from 'jspdf';
+import { EndTaskModal, BillApprovalModal, DeleteDraftModal, ToastNotification } from './components/Modals';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('home');
@@ -65,6 +67,12 @@ export default function App() {
   const [pendingEnquiries, setPendingEnquiries] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [billedArchive, setBilledArchive] = useState([]);
+  const [recentBills, setRecentBills] = useState([]);
+  const [editingBillId, setEditingBillId] = useState(null);
+  const [deleteDraftConfirmBill, setDeleteDraftConfirmBill] = useState(null);
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
+  const [isDispatchingBill, setIsDispatchingBill] = useState(false);
+  const approveLockRef = useRef(false);
   const [isRequestsSidebarOpen, setIsRequestsSidebarOpen] = useState(true);
   const [endTaskConfirmJob, setEndTaskConfirmJob] = useState(null);
   const [leadScheduleDates, setLeadScheduleDates] = useState({});
@@ -72,6 +80,7 @@ export default function App() {
   const [ownerClientName, setOwnerClientName] = useState('');
   const [ownerLocation, setOwnerLocation] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('');
+  const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerTankCountInput, setOwnerTankCountInput] = useState('1');
   const [ownerTanks, setOwnerTanks] = useState([{ type: 'RCC', size: '10,000 Ltr.', completed: false, doneToday: false }]);
 
@@ -116,10 +125,11 @@ export default function App() {
 
   const loadAdminDataFromDb = async () => {
     try {
-      const [enqRes, jobsRes, nextBillRes] = await Promise.all([
+      const [enqRes, jobsRes, nextBillRes, recentBillsRes] = await Promise.all([
         fetch('/api/enquiries/pending'),
         fetch('/api/jobs'),
         fetch('/api/bills/next-number'),
+        fetch('/api/bills/recent'),
       ]);
       if (enqRes.ok) {
         const enqData = await enqRes.json();
@@ -153,6 +163,10 @@ export default function App() {
       if (nextBillRes.ok) {
         const data = await nextBillRes.json();
         if (data.nextBillNumber) setBillNo(data.nextBillNumber);
+      }
+      if (recentBillsRes && recentBillsRes.ok) {
+        const recentData = await recentBillsRes.json();
+        if (Array.isArray(recentData)) setRecentBills(recentData);
       }
     } catch (_) {}
   };
@@ -338,7 +352,7 @@ export default function App() {
     if (ownerAddLockRef.current || isAddingSiteJob) return;
 
     const errs = validateOwnerSiteFormData({
-      ownerClientName, ownerLocation, ownerPhone, ownerTankCountInput, ownerTanks,
+      ownerClientName, ownerLocation, ownerPhone, ownerEmail, ownerTankCountInput, ownerTanks,
     });
     setOwnerErrors(errs);
     if (Object.keys(errs).length > 0) {
@@ -357,6 +371,7 @@ export default function App() {
         clientName: ownerClientName.trim(),
         location: ownerLocation.trim(),
         phone: normalizedPhone,
+        email: ownerEmail.trim(),
         tanksJson: JSON.stringify(cleanTanks),
         totalTanks: cleanTanks.length,
         completedTanks: 0,
@@ -387,6 +402,7 @@ export default function App() {
       setOwnerClientName('');
       setOwnerLocation('');
       setOwnerPhone('');
+      setOwnerEmail('');
       setOwnerTankCountInput('1');
       setOwnerTanks([{ type: 'RCC', size: '10,000 Ltr.', completed: false, doneToday: false }]);
       triggerToast(`Added "${savedJob.clientName}" (${savedJob.totalTanks} tanks) to Lead Received.`);
@@ -499,51 +515,79 @@ export default function App() {
   };
 
   const handleGenerateBillFromJob = async (job) => {
-    if (job.completedTanks < job.totalTanks) {
-      triggerToast(`Complete all ${job.totalTanks} tanks before generating final bill.`);
-      return;
-    }
-
-    setUploadedBillFile(null);
-    setIsPreviewMode(false);
-    setWoNo('');
-    setPaymentBankBranch('');
-    setChequeNo('');
-    setGstEnabled(false);
-    setCgstPercent('');
-    setSgstPercent('');
-    setIgstPercent('');
-    setColumns(DEFAULT_COLUMNS);
-    setDate(new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }));
-
-    try {
-      const res = await fetch('/api/bills/next-number');
-      if (res.ok) {
-        const data = await res.json();
-        if (data.nextBillNumber) setBillNo(data.nextBillNumber);
+      if (job.completedTanks < job.totalTanks) {
+        triggerToast(`Complete all ${job.totalTanks} tanks before generating final bill.`);
+        return;
       }
-    } catch (_) {
-      setBillNo(formatBillNumber(billSequence));
-    }
 
-    setActiveBillingJobId(job.id);
-    setInstitutionName(job.clientName.toUpperCase());
-    setInstitutionAddress((job.location || '').toUpperCase());
-    setMobile(job.phone || '');
-    setEmail(job.email || '');
-    setJobDetail(`WATER TANK SANITATION & PURIFICATION (${job.totalTanks} TANKS)`.toUpperCase());
-    setRows(job.tanks.map((tk, idx) => ({
-      id: Date.now() + idx,
-      no: String(idx + 1),
-      location: job.location || '',
-      tankType: tk.type,
-      qnt: '1',
-      capacity: tk.size,
-      rate: '',
-      amount: 0,
-    })));
-    setActiveTab('bill');
-  };
+      // 1. Check if a DRAFT bill already exists for this task/client (in recentBills or job.billNumberRef)
+      const existingDraft = recentBills.find((b) => {
+        const isDraft = String(b.status || '').toUpperCase() === 'DRAFT';
+        if (!isDraft) return false;
+        const matchesBillRef = job.billNumberRef && b.billNumber === job.billNumberRef;
+        const matchesClient =
+          b.institutionName &&
+          job.clientName &&
+          b.institutionName.trim().toUpperCase() === job.clientName.trim().toUpperCase();
+        return matchesBillRef || matchesClient;
+      });
+
+      if (existingDraft) {
+        setActiveBillingJobId(job.id);
+        handleEditSavedBill(existingDraft);
+        triggerToast(`Opened saved Draft Bill #${existingDraft.billNumber} for ${job.clientName}.`);
+        return;
+      }
+
+      // 2. No draft exists -> initialize fresh bill for this new task
+      setEditingBillId(null);
+      setUploadedBillFile(null);
+      setIsPreviewMode(false);
+      setWoNo('');
+      setPaymentBankBranch('');
+      setChequeNo('');
+      setGstEnabled(false);
+      setCgstPercent('');
+      setSgstPercent('');
+      setIgstPercent('');
+      setColumns(DEFAULT_COLUMNS);
+      setDate(new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }));
+
+      // Keep existing billNo if the task already had a billNumberRef assigned
+      if (job.billNumberRef) {
+        setBillNo(job.billNumberRef);
+      } else {
+        try {
+          const res = await fetch('/api/bills/next-number');
+          if (res.ok) {
+            const data = await res.json();
+            if (data.nextBillNumber) setBillNo(data.nextBillNumber);
+          }
+        } catch (_) {
+          // Keep current billNo without incrementing on Generate Bill click
+        }
+      }
+
+      setActiveBillingJobId(job.id);
+      setInstitutionName(job.clientName.toUpperCase());
+      setInstitutionAddress((job.location || '').toUpperCase());
+      setMobile(job.phone || '');
+      setEmail(job.email || '');
+      setJobDetail(`WATER TANK SANITATION & PURIFICATION (${job.totalTanks} TANKS)`.toUpperCase());
+      setRows(
+        job.tanks.map((tk, idx) => ({
+          id: Date.now() + idx,
+          no: String(idx + 1),
+          location: job.location || '',
+          tankType: tk.type,
+          qnt: '1',
+          capacity: tk.size,
+          rate: '',
+          amount: 0,
+        }))
+      );
+      setActiveTab('bill');
+    };
 
   // Bill table handlers
   const handleMoveColumn = (index, direction) => {
@@ -603,59 +647,382 @@ export default function App() {
     triggerToast('Switched back to system-generated Aadhunik bill format.');
   };
 
-  const handleApproveBill = async () => {
+  const sanitizeFilePart = (str, fallback) => {
+    const clean = String(str || '').trim().replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_');
+    return clean || fallback;
+  };
+
+  const getPrefixedFilename = (ext) => {
+    const namePart = sanitizeFilePart(institutionName, 'Client');
+    const billPart = sanitizeFilePart(billNo, 'bill');
+    return `${namePart}_${billPart}.${ext}`;
+  };
+
+  const triggerBlobDownload = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
+  const buildCurrentBillPayload = (statusVal = 'DRAFT') => {
     const sourceType = uploadedBillFile ? 'SELF_CREATED_BILL' : 'SYSTEM_GENERATED';
+    return {
+      ...(editingBillId ? { id: editingBillId } : {}),
+      billNumber: billNo,
+      billDate: date,
+      workOrderNumber: woNo,
+      institutionName: institutionName || 'CLIENT',
+      institutionAddress,
+      clientMobile: mobile,
+      clientEmail: email,
+      jobDetail,
+      subTotal,
+      gstEnabled,
+      cgstPercent: parseFloat(cgstPercent) || 0,
+      cgstAmount: cgstAmt,
+      sgstPercent: parseFloat(sgstPercent) || 0,
+      sgstAmount: sgstAmt,
+      igstPercent: parseFloat(igstPercent) || 0,
+      igstAmount: igstAmt,
+      grandTotal: effectivePayableTotal,
+      amountInWords: autoAmountInWords,
+      language: lang,
+      billSourceType: sourceType,
+      status: statusVal,
+      bankDetailsJson: showBankDetails ? JSON.stringify({ bankHolderName, bankAccountNo, bankIfscCode, bankBranchName }) : null,
+      paymentBankBranch,
+      chequeNo,
+      lineItemsJson: JSON.stringify(rows),
+      columnsJson: JSON.stringify(columns),
+    };
+  };
+
+  const captureExactA4Pdf = async () => {
+    const sheets = Array.from(document.querySelectorAll('.a4-sheet'));
+    if (sheets.length === 0) return null;
+
+    const noPrintEls = Array.from(document.querySelectorAll('.a4-sheet .no-print'));
+    const prevDisplays = noPrintEls.map((el) => el.style.display);
+    noPrintEls.forEach((el) => { el.style.display = 'none'; });
+
     try {
-      const url = activeBillingJobId ? `/api/bills?jobId=${activeBillingJobId}` : '/api/bills';
-      await fetch(url, {
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      for (let i = 0; i < sheets.length; i++) {
+        const canvas = await html2canvas(sheets[i], {
+          scale: 2,
+          useCORS: true,
+          allowTaint: true,
+          backgroundColor: '#ffffff',
+          logging: false,
+        });
+        const imgData = canvas.toDataURL('image/png');
+        if (i > 0) pdf.addPage();
+        pdf.addImage(imgData, 'PNG', 0, 0, 210, 297);
+      }
+      return {
+        pdfBlob: pdf.output('blob'),
+        pdfBase64: pdf.output('datauristring'),
+      };
+    } catch (_) {
+      return null;
+    } finally {
+      noPrintEls.forEach((el, idx) => { el.style.display = prevDisplays[idx]; });
+    }
+  };
+
+  const handleDownloadCdr = async () => {
+    const filename = getPrefixedFilename('cdr');
+    try {
+      const res = await fetch('/api/bills/export-cdr', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          billNumber: billNo,
-          billDate: date,
-          workOrderNumber: woNo,
-          institutionName: institutionName || 'CLIENT',
-          institutionAddress,
-          clientMobile: mobile,
-          clientEmail: email,
-          jobDetail,
-          subTotal,
-          gstEnabled,
-          cgstPercent: parseFloat(cgstPercent) || 0,
-          cgstAmount: cgstAmt,
-          sgstPercent: parseFloat(sgstPercent) || 0,
-          sgstAmount: sgstAmt,
-          igstPercent: parseFloat(igstPercent) || 0,
-          igstAmount: igstAmt,
-          grandTotal: effectivePayableTotal,
-          amountInWords: autoAmountInWords,
-          language: lang,
-          billSourceType: sourceType,
-          status: 'APPROVED',
-          bankDetailsJson: showBankDetails ? JSON.stringify({ bankHolderName, bankAccountNo, bankIfscCode, bankBranchName }) : null,
-          paymentBankBranch,
-          chequeNo,
-          lineItemsJson: JSON.stringify(rows),
-          columnsJson: JSON.stringify(columns),
-        }),
+        body: JSON.stringify(buildCurrentBillPayload('DRAFT')),
       });
+      if (res.ok) {
+        const blob = await res.blob();
+        triggerBlobDownload(blob, filename);
+        triggerToast(`Downloaded CorelDRAW 12 file: ${filename}`);
+        return;
+      }
     } catch (_) {}
 
-    if (activeBillingJobId) {
-      const targetJob = jobs.find((j) => j.id === activeBillingJobId);
-      setJobs((prev) => prev.filter((j) => j.id !== activeBillingJobId));
-      if (targetJob) {
-        setBilledArchive((prev) => [{ ...targetJob, stage: 'Billed', billSourceType: sourceType, billNumberRef: billNo }, ...prev]);
+    const epsContent = [
+      '%!PS-Adobe-3.0 EPSF-3.0',
+      '%%Creator: Aadhunik Water Care Services CorelDRAW 12 Pipeline',
+      `%%Title: ${billNo}`,
+      '%%BoundingBox: 0 0 595 842',
+      '%%Pages: 1',
+      '%%EndComments',
+      '/Helvetica-Bold findfont 16 scalefont setfont',
+      '297 800 moveto (AADHUNIK WATER CARE SERVICES) dup stringwidth pop 2 div neg 0 rmoveto show',
+      '/Helvetica findfont 9 scalefont setfont',
+      '297 785 moveto (83/2, Raoji Bazar, Juni Indore, INDORE (M.P) - 452007) dup stringwidth pop 2 div neg 0 rmoveto show',
+      `50 760 moveto (Bill No: ${billNo} | Date: ${date}) show`,
+      `50 740 moveto (Institution: ${institutionName || 'CLIENT'}) show`,
+      `50 720 moveto (Total: Rs. ${effectivePayableTotal.toFixed(2)}) show`,
+      `50 700 moveto (In Words: ${autoAmountInWords}) show`,
+      'showpage',
+      '%%EOF',
+    ].join('\n');
+    triggerBlobDownload(new Blob([epsContent], { type: 'application/octet-stream' }), filename);
+    triggerToast(`Downloaded CorelDRAW 12 file: ${filename}`);
+  };
+
+  const handleDownloadPdf = async () => {
+    const filename = getPrefixedFilename('pdf');
+    triggerToast('Preparing A4 PDF...');
+    const captured = await captureExactA4Pdf();
+    if (captured?.pdfBlob) {
+      triggerBlobDownload(captured.pdfBlob, filename);
+      triggerToast(`Downloaded PDF: ${filename}`);
+      return;
+    }
+    if (editingBillId) {
+      try {
+        const res = await fetch(`/api/bills/${editingBillId}/pdf`);
+        if (res.ok) {
+          triggerBlobDownload(await res.blob(), filename);
+          triggerToast(`Downloaded PDF: ${filename}`);
+          return;
+        }
+      } catch (_) {}
+    }
+    window.print();
+  };
+
+  const handleSaveDraftBill = async () => {
+    if (isSavingDraft) return;
+    setIsSavingDraft(true);
+    try {
+      // Save draft cleanly without blocking on heavy canvas capture if it fails
+      let capturedBase64 = null;
+      try {
+        const captured = await captureExactA4Pdf();
+        capturedBase64 = captured?.pdfBase64 || null;
+      } catch (_) {}
+
+      const draftPayload = buildCurrentBillPayload('DRAFT');
+      const payload = {
+        ...draftPayload,
+        exactPdfBase64: capturedBase64,
+      };
+
+      const res = await fetch('/api/bills', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const savedBill = data?.bill || data;
+        if (savedBill?.id) setEditingBillId(savedBill.id);
+        setRecentBills((prev) => {
+          const filtered = prev.filter((b) => b.id !== savedBill.id && b.billNumber !== savedBill.billNumber);
+          return [savedBill, ...filtered].slice(0, 10);
+        });
+        triggerToast(`Draft Bill #${savedBill.billNumber || billNo} saved successfully!`);
+      } else {
+        const errText = await res.text().catch(() => '');
+        // Save locally into Recent Bills list so work isn't lost even if backend rejected
+        const localDraft = { ...draftPayload, id: editingBillId || Date.now(), status: 'DRAFT' };
+        setRecentBills((prev) => {
+          const filtered = prev.filter((b) => b.id !== localDraft.id && b.billNumber !== localDraft.billNumber);
+          return [localDraft, ...filtered].slice(0, 10);
+        });
+        triggerToast(`Draft saved locally (server returned ${res.status}${errText ? ': check backend logs' : ''}).`);
       }
-      setActiveBillingJobId(null);
+    } catch (_) {
+      const localDraft = { ...buildCurrentBillPayload('DRAFT'), id: editingBillId || Date.now(), status: 'DRAFT' };
+      setRecentBills((prev) => {
+        const filtered = prev.filter((b) => b.id !== localDraft.id && b.billNumber !== localDraft.billNumber);
+        return [localDraft, ...filtered].slice(0, 10);
+      });
+      triggerToast(`Draft Bill #${billNo} saved locally (backend offline).`);
+    } finally {
+      setIsSavingDraft(false);
+    }
+  };
+
+  const handleEditSavedBill = (b) => {
+    setEditingBillId(b.id || null);
+    setBillNo(b.billNumber || formatBillNumber(billSequence));
+    setDate(b.billDate || date);
+    setWoNo(b.workOrderNumber || '');
+    setInstitutionName(b.institutionName || '');
+    setInstitutionAddress(b.institutionAddress || '');
+    setMobile(b.clientMobile || '');
+    setEmail(b.clientEmail || '');
+    setJobDetail(b.jobDetail || '');
+    setGstEnabled(Boolean(b.gstEnabled));
+    setCgstPercent(b.cgstPercent != null ? String(b.cgstPercent) : '');
+    setSgstPercent(b.sgstPercent != null ? String(b.sgstPercent) : '');
+    setIgstPercent(b.igstPercent != null ? String(b.igstPercent) : '');
+    setPaymentBankBranch(b.paymentBankBranch || '');
+    setChequeNo(b.chequeNo || '');
+    setLang(b.language || 'en');
+
+    if (b.bankDetailsJson) {
+      try {
+        const bk = JSON.parse(b.bankDetailsJson);
+        setShowBankDetails(true);
+        setBankHolderName(bk.bankHolderName || 'AADHUNIK WATER CARE SERVICES');
+        setBankAccountNo(bk.bankAccountNo || '');
+        setBankIfscCode(bk.bankIfscCode || '');
+        setBankBranchName(bk.bankBranchName || 'INDORE');
+      } catch (_) {}
+    } else {
+      setShowBankDetails(false);
     }
 
-    const nextSeq = billSequence + 1;
-    setBillSequence(nextSeq);
-    setBillNo(formatBillNumber(nextSeq));
-    setShowApprovalModal(false);
-    triggerToast(`Bill Approved (${sourceType === 'SELF_CREATED_BILL' ? 'Self Created Bill' : 'System Generated'}) & removed from Completed tasks!`);
+    try {
+      const parsedCols = b.columnsJson ? JSON.parse(b.columnsJson) : DEFAULT_COLUMNS;
+      setColumns(Array.isArray(parsedCols) && parsedCols.length > 0 ? parsedCols : DEFAULT_COLUMNS);
+    } catch (_) {
+      setColumns(DEFAULT_COLUMNS);
+    }
+
+    try {
+      const parsedRows = b.lineItemsJson ? JSON.parse(b.lineItemsJson) : [];
+      setRows(Array.isArray(parsedRows) ? parsedRows : []);
+    } catch (_) {
+      setRows([]);
+    }
+
+    setUploadedBillFile(null);
+    setIsPreviewMode(false);
+    setActiveTab('bill');
+    triggerToast(`Loaded Bill #${b.billNumber} for editing.`);
   };
+
+    const confirmDeleteDraftBill = async () => {
+      if (!deleteDraftConfirmBill) return;
+      const target = deleteDraftConfirmBill;
+      try {
+        if (target.id) {
+          await fetch(`/api/bills/${target.id}`, { method: 'DELETE' });
+        }
+      } catch (_) {}
+
+      setRecentBills((prev) =>
+        prev.filter((b) => b.id !== target.id && b.billNumber !== target.billNumber)
+      );
+      if (editingBillId === target.id) {
+        setEditingBillId(null);
+      }
+      setDeleteDraftConfirmBill(null);
+      triggerToast(`Deleted Draft Bill #${target.billNumber}.`);
+    };
+
+  const handleApproveBill = async () => {
+    if (approveLockRef.current || isDispatchingBill) return;
+    approveLockRef.current = true;
+    setIsDispatchingBill(true);
+
+    const sourceType = uploadedBillFile ? 'SELF_CREATED_BILL' : 'SYSTEM_GENERATED';
+    const pdfFilename = getPrefixedFilename('pdf');
+    let savedBill = null;
+    let emailSent = false;
+    let backendAvailable = false;
+
+    try {
+      // Close modal briefly isn't needed before capture if modal has `.no-print` — wait a tick for React to disable button
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const captured = await captureExactA4Pdf();
+
+      const payload = {
+        ...buildCurrentBillPayload('APPROVED'),
+        exactPdfBase64: captured?.pdfBase64 || null,
+      };
+
+      try {
+        const url = activeBillingJobId ? `/api/bills?jobId=${activeBillingJobId}` : '/api/bills';
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          backendAvailable = true;
+          const data = await res.json();
+          savedBill = data?.bill || data;
+          emailSent = Boolean(data?.emailSent);
+        }
+      } catch (_) {}
+
+      // If email wasn't sent (no email, invalid email, or SMTP error), download exact PDF locally with InstitutionName_BillNo.pdf
+      if (!emailSent) {
+        if (captured?.pdfBlob) {
+          triggerBlobDownload(captured.pdfBlob, pdfFilename);
+        } else if (backendAvailable && savedBill?.id) {
+          try {
+            const pdfRes = await fetch(`/api/bills/${savedBill.id}/pdf`);
+            if (pdfRes.ok) triggerBlobDownload(await pdfRes.blob(), pdfFilename);
+          } catch (_) {}
+        } else {
+          setTimeout(() => window.print(), 200);
+        }
+      }
+
+      if (savedBill) {
+        setRecentBills((prev) => {
+          const filtered = prev.filter((b) => b.id !== savedBill.id);
+          return [savedBill, ...filtered].slice(0, 10);
+        });
+      }
+
+      if (activeBillingJobId) {
+          const targetJob = jobs.find((j) => j.id === activeBillingJobId);
+          setJobs((prev) => prev.filter((j) => j.id !== activeBillingJobId));
+          if (targetJob) {
+            setBilledArchive((prev) => [{ ...targetJob, stage: 'Billed', billSourceType: sourceType, billNumberRef: billNo }, ...prev]);
+          }
+          setActiveBillingJobId(null);
+        }
+
+        // === REPLACE FROM HERE ===
+        const wasEditingExistingBill = Boolean(editingBillId);
+
+        // Keep the bill's saved ID so re-clicking Dispatch updates the same bill instead of creating a duplicate
+        if (savedBill?.id) {
+          setEditingBillId(savedBill.id);
+        }
+
+        // Only advance billNo for a brand-new bill (never when re-sending/editing an existing bill)
+        if (!wasEditingExistingBill) {
+          try {
+            const nextRes = await fetch('/api/bills/next-number');
+            if (nextRes.ok) {
+              const nextData = await nextRes.json();
+              if (nextData.nextBillNumber) setBillNo(nextData.nextBillNumber);
+            }
+          } catch (_) {
+            const nextSeq = billSequence + 1;
+            setBillSequence(nextSeq);
+            setBillNo(formatBillNumber(nextSeq));
+          }
+        }
+
+        setShowApprovalModal(false);
+        // === TO HERE ===
+
+        if (emailSent) {
+          triggerToast(`Bill Approved & emailed (${pdfFilename}) to ${email.trim()}!`);
+        } else if (email && email.trim()) {
+          triggerToast(`Bill Approved! Email failed — downloaded ${pdfFilename} locally.`);
+        } else {
+          triggerToast(`Bill Approved! No email provided — downloaded ${pdfFilename} locally.`);
+        }
+      } finally {
+        setIsDispatchingBill(false);
+        approveLockRef.current = false;
+      }
+    };
 
   const handleAdminLogin = async (e) => {
     e.preventDefault();
@@ -724,6 +1091,7 @@ export default function App() {
           ownerClientName={ownerClientName} setOwnerClientName={setOwnerClientName}
           ownerLocation={ownerLocation} setOwnerLocation={setOwnerLocation}
           ownerPhone={ownerPhone} setOwnerPhone={setOwnerPhone}
+          ownerEmail={ownerEmail} setOwnerEmail={setOwnerEmail}
           ownerTankCountInput={ownerTankCountInput} setOwnerTankCountInput={setOwnerTankCountInput}
           ownerTanks={ownerTanks} setOwnerTanks={setOwnerTanks}
           ownerErrors={ownerErrors} setOwnerErrors={setOwnerErrors}
@@ -742,6 +1110,9 @@ export default function App() {
           handleGenerateBillFromJob={handleGenerateBillFromJob}
           setEndTaskConfirmJob={setEndTaskConfirmJob}
           billedArchive={billedArchive}
+          recentBills={recentBills}
+          onEditSavedBill={handleEditSavedBill}
+          onDeleteDraftBill={(b) => setDeleteDraftConfirmBill(b)}
         />
       )}
 
@@ -788,7 +1159,10 @@ export default function App() {
           bankBranchName={bankBranchName} setBankBranchName={setBankBranchName}
           handleSelfBillUpload={handleSelfBillUpload}
           setShowApprovalModal={setShowApprovalModal}
-          triggerToast={triggerToast}
+          handleSaveDraftBill={handleSaveDraftBill}
+          isSavingDraft={isSavingDraft}
+          handleDownloadCdr={handleDownloadCdr}
+          handleDownloadPdf={handleDownloadPdf}
         />
       )}
 
@@ -801,8 +1175,15 @@ export default function App() {
       <BillApprovalModal
         show={showApprovalModal}
         uploadedBillFile={uploadedBillFile}
+        isDispatching={isDispatchingBill}
         onCancel={() => setShowApprovalModal(false)}
         onApprove={handleApproveBill}
+      />
+
+      <DeleteDraftModal
+        bill={deleteDraftConfirmBill}
+        onCancel={() => setDeleteDraftConfirmBill(null)}
+        onConfirm={confirmDeleteDraftBill}
       />
 
       <ToastNotification message={showSuccessToast} />

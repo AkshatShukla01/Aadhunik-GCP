@@ -59,7 +59,12 @@ public class EmailService {
 
             helper.setText(body);
 
-            String pdfFilename = "Aadhunik_Invoice_" + bill.getBillNumber().replace("/", "_").replace(" ", "") + ".pdf";
+            String safeInst = (bill.getInstitutionName() != null && !bill.getInstitutionName().isBlank())
+                    ? bill.getInstitutionName().trim().replaceAll("[\\\\/:*?\"<>|]+", "_").replaceAll("\\s+", "_")
+                    : "Client";
+            String safeBill = (bill.getBillNumber() != null ? bill.getBillNumber() : "invoice")
+                    .trim().replaceAll("[\\\\/:*?\"<>|]+", "_").replaceAll("\\s+", "_");
+            String pdfFilename = safeInst + "_" + safeBill + ".pdf";
             helper.addAttachment(pdfFilename, new ByteArrayResource(pdfBytes));
 
             mailSender.send(message);

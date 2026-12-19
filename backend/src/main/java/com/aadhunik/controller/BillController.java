@@ -19,7 +19,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -40,12 +39,14 @@ public class BillController {
         return ResponseEntity.ok(billService.getAllBills());
     }
 
+    @GetMapping("/recent")
+    public ResponseEntity<List<Bill>> getRecentBills() {
+        return ResponseEntity.ok(billService.getRecentBills(10));
+    }
+
     @GetMapping("/next-number")
     public ResponseEntity<Map<String, String>> getNextBillNumber() {
-        long count = billRepository.count() + 1;
-        String yr = String.valueOf(LocalDate.now().getYear()).substring(2);
-        String nextNo = String.format("%02d / %s", count, yr);
-        return ResponseEntity.ok(Map.of("nextBillNumber", nextNo));
+        return ResponseEntity.ok(Map.of("nextBillNumber", billService.generateNextPersistentBillNumber()));
     }
 
     @PostMapping
@@ -65,15 +66,14 @@ public class BillController {
         Bill bill = mapper.convertValue(payload, Bill.class);
 
         if (bill.getBillNumber() == null || bill.getBillNumber().isBlank()) {
-            long count = billRepository.count() + 1;
-            String yr = String.valueOf(LocalDate.now().getYear()).substring(2);
-            bill.setBillNumber(String.format("%02d / %s", count, yr));
+            bill.setBillNumber(billService.generateNextPersistentBillNumber());
         }
 
         Map<String, Object> dispatchResult = billService.createOrApproveBillWithDispatch(bill, exactPdfBase64);
         Bill saved = (Bill) dispatchResult.get("bill");
 
-        if (jobId != null) {
+        // Only move linked SiteJob to Billed when bill is APPROVED (not DRAFT)
+        if (jobId != null && "APPROVED".equalsIgnoreCase(String.valueOf(saved.getStatus()))) {
             siteJobRepository.findById(jobId).ifPresent(job -> {
                 job.setStage("Billed");
                 job.setBillSourceType(saved.getBillSourceType());
@@ -94,7 +94,9 @@ public class BillController {
         } else {
             pdfBytes = pdfExportService.generateBillPdfBytes(bill);
         }
-        String filename = "Aadhunik_Invoice_" + bill.getBillNumber().replace("/", "_").replace(" ", "") + ".pdf";
+        String safeName = sanitizeFilename(bill.getInstitutionName());
+        String safeNo = sanitizeFilename(bill.getBillNumber());
+        String filename = safeName + "_" + safeNo + ".pdf";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
                 .contentType(MediaType.APPLICATION_PDF)
@@ -105,7 +107,9 @@ public class BillController {
     public ResponseEntity<byte[]> exportCdrFile(@RequestBody Bill bill) throws Exception {
         String cdrPath = cdrExportService.generateCdrVectorFile(bill);
         byte[] cdrBytes = Files.readAllBytes(Path.of(cdrPath));
-        String filename = "Aadhunik_Bill_" + (bill.getBillNumber() != null ? bill.getBillNumber().replace("/", "_").replace(" ", "") : "draft") + ".cdr";
+        String safeName = sanitizeFilename(bill.getInstitutionName());
+        String safeNo = sanitizeFilename(bill.getBillNumber());
+        String filename = safeName + "_" + safeNo + ".cdr";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
@@ -117,5 +121,20 @@ public class BillController {
             @PathVariable Long id,
             @RequestParam("file") MultipartFile file) throws Exception {
         return ResponseEntity.ok(billService.updateCdrFile(id, file.getBytes()));
+    }
+
+    @DeleteMapping("/{id}")
+    @Transactional
+    public ResponseEntity<Map<String, String>> deleteBill(@PathVariable Long id) {
+        Bill bill = billService.getBillById(id);
+        billRepository.delete(bill);
+        return ResponseEntity.ok(Map.of("message", "Bill deleted", "id", String.valueOf(id)));
+    }
+
+    private String sanitizeFilename(String input) {
+        if (input == null || input.isBlank()) return "Client";
+        return input.trim()
+                .replaceAll("[\\\\/:*?\"<>|]+", "_")
+                .replaceAll("\\s+", "_");
     }
 }

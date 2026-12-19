@@ -7,6 +7,7 @@ import {
   Calendar,
   ArrowLeft,
   ArrowRight,
+  X,
 } from 'lucide-react';
 import { KANBAN_STAGES } from '../constants/billConstants';
 
@@ -20,6 +21,7 @@ export default function SiteProgressBoard({
   ownerClientName, setOwnerClientName,
   ownerLocation, setOwnerLocation,
   ownerPhone, setOwnerPhone,
+  ownerEmail, setOwnerEmail,
   ownerTankCountInput, setOwnerTankCountInput,
   ownerTanks, setOwnerTanks,
   ownerErrors, setOwnerErrors,
@@ -38,6 +40,9 @@ export default function SiteProgressBoard({
   handleGenerateBillFromJob,
   setEndTaskConfirmJob,
   billedArchive,
+  recentBills = [],
+  onEditSavedBill,
+  onDeleteDraftBill,
 }) {
   return (
     <main className="max-w-[1440px] mx-auto px-4 sm:px-6 py-8">
@@ -133,7 +138,7 @@ export default function SiteProgressBoard({
             </div>
 
             <form onSubmit={handleOwnerAddJob} noValidate className="space-y-3 pt-2 border-t border-slate-100">
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
                 <div>
                   <input
                     type="text"
@@ -168,6 +173,16 @@ export default function SiteProgressBoard({
                     className={`w-full px-3 py-2 text-xs rounded-lg border bg-white text-slate-950 focus:outline-[#007185] ${ownerErrors.phone ? 'border-red-500 bg-red-50/30' : 'border-slate-300'}`}
                   />
                   {ownerErrors.phone && <p className="text-[10px] font-semibold text-red-600 mt-1">{ownerErrors.phone}</p>}
+                </div>
+                <div>
+                  <input
+                    type="email"
+                    value={ownerEmail}
+                    onChange={(e) => { setOwnerEmail(e.target.value); if (ownerErrors.email) setOwnerErrors({ ...ownerErrors, email: '' }); }}
+                    placeholder="Email Address (Optional)"
+                    className={`w-full px-3 py-2 text-xs rounded-lg border bg-white text-slate-950 focus:outline-[#007185] ${ownerErrors.email ? 'border-red-500 bg-red-50/30' : 'border-slate-300'}`}
+                  />
+                  {ownerErrors.email && <p className="text-[10px] font-semibold text-red-600 mt-1">{ownerErrors.email}</p>}
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
@@ -400,6 +415,68 @@ export default function SiteProgressBoard({
                 </div>
               );
             })}
+          </div>
+
+          {/* Last 10 Created / Saved Bills (View & Edit) */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-black uppercase tracking-wider text-slate-800">
+                Last 10 Created / Saved Bills
+              </div>
+              <span className="text-[11px] font-semibold text-slate-500">
+                Click Edit to open in Admin Bill ERP
+              </span>
+            </div>
+
+            {recentBills.length === 0 ? (
+              <div className="text-xs text-slate-500 italic py-3">
+                No saved or created bills yet. Save a Draft or Approve a bill from Admin Bill ERP to see it here.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {recentBills.slice(0, 10).map((b) => (
+                  <div key={b.id || b.billNumber} className="relative p-3 rounded-xl border border-slate-200 bg-slate-50 flex flex-col justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-black text-slate-950 truncate">{b.institutionName || 'CLIENT'}</span>
+                        <div className="flex items-center gap-1.5 flex-shrink-0">
+                          <span
+                            className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
+                              String(b.status).toUpperCase() === 'APPROVED'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {String(b.status).toUpperCase() === 'APPROVED' ? 'APPROVED' : 'DRAFT'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteDraftBill && onDeleteDraftBill(b)}
+                            title="Remove Bill"
+                            className="p-0.5 rounded-full text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                            >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-700">
+                        Bill #{b.billNumber} • {b.billDate || ''}
+                      </div>
+                      <div className="text-[11px] font-bold text-[#007185]">
+                        ₹ {Number(b.grandTotal || b.subTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onEditSavedBill && onEditSavedBill(b)}
+                      className="w-full py-1.5 rounded-lg bg-[#0F1111] hover:bg-slate-800 text-white text-[11px] font-bold transition"
+                    >
+                      Edit Bill
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {billedArchive.length > 0 && (

@@ -11,8 +11,8 @@
 297 785 moveto (83/2, Raoji Bazar, Juni Indore, INDORE (M.P) - 452007) dup stringwidth pop 2 div neg 0 rmoveto show
 50 760 moveto (Bill No: 02 / 26 | Date: 13 Dec 2026) show
 50 740 moveto (Institution: AKSHAT SHUKLA) show
-50 720 moveto (Sub Total: Rs. 140.0 | Grand Total: Rs. 156.8) show
-50 700 moveto (In Words: One Hundred Fifty Six Rupees Only) show
+50 720 moveto (Sub Total: Rs. 180.0 | Grand Total: Rs. 203.4) show
+50 700 moveto (In Words: Two Hundred Three Rupees Only) show
 50 660 moveto (Bill Source: SYSTEM_GENERATED) show
 showpage
 %%EOF

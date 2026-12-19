@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Percent,
   Landmark,
@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ChevronDown,
   Upload,
   CheckCircle,
 } from 'lucide-react';
@@ -60,8 +61,23 @@ export default function BillErp({
   bankBranchName, setBankBranchName,
   handleSelfBillUpload,
   setShowApprovalModal,
-  triggerToast,
+  handleSaveDraftBill,
+  isSavingDraft,
+  handleDownloadCdr,
+  handleDownloadPdf,
 }) {
+  const [showDownloadMenu, setShowDownloadMenu] = useState(false);
+  const downloadMenuRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (downloadMenuRef.current && !downloadMenuRef.current.contains(e.target)) {
+        setShowDownloadMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
   const cellPaddingClass = 'p-1.5';
   const rowTextClass = 'text-[11.5px] leading-snug';
   const footerSpacingClass = 'mt-2.5 pt-2 space-y-1.5 text-xs';
@@ -729,14 +745,44 @@ export default function BillErp({
       {/* BOTTOM ACTION BAR */}
       <div className="no-print mt-6 flex flex-wrap items-center justify-between gap-4 p-4 bg-white rounded-2xl border border-slate-200 shadow-sm max-w-4xl mx-auto">
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => triggerToast('Downloaded: CorelDRAW 12 (.cdr) & Vector EPS')}
-            className="flex items-center gap-1.5 px-4 py-2 bg-slate-50 border border-slate-300 rounded-full text-xs font-bold text-slate-900 hover:bg-slate-100 transition"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-700" />
-            Download .CDR (Corel 12)
-          </button>
+          <div className="relative" ref={downloadMenuRef}>
+            <button
+              type="button"
+              onClick={() => setShowDownloadMenu((prev) => !prev)}
+              className="flex items-center gap-1.5 px-4 py-2 bg-slate-50 border border-slate-300 rounded-full text-xs font-bold text-slate-900 hover:bg-slate-100 transition"
+            >
+              <Download className="w-3.5 h-3.5 text-slate-700" />
+              Download
+              <ChevronDown className="w-3.5 h-3.5 text-slate-600" />
+            </button>
+
+            {showDownloadMenu && (
+              <div className="absolute left-0 bottom-full mb-2 w-48 bg-white rounded-xl border border-slate-200 shadow-lg py-1.5 z-40">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDownloadMenu(false);
+                    handleDownloadPdf && handleDownloadPdf();
+                  }}
+                  className="w-full text-left px-4 py-2 text-xs font-bold text-slate-800 hover:bg-sky-50 hover:text-[#007185] transition flex items-center gap-2"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download as PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDownloadMenu(false);
+                    handleDownloadCdr && handleDownloadCdr();
+                  }}
+                  className="w-full text-left px-4 py-2 text-xs font-bold text-slate-800 hover:bg-sky-50 hover:text-[#007185] transition flex items-center gap-2"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download as .cdr
+                </button>
+              </div>
+            )}
+          </div>
 
           <label className="flex items-center gap-1.5 px-4 py-2 bg-slate-50 border border-slate-300 rounded-full text-xs font-bold text-slate-900 hover:bg-slate-100 transition cursor-pointer">
             <Upload className="w-3.5 h-3.5 text-slate-700" />
@@ -750,14 +796,29 @@ export default function BillErp({
           </label>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowApprovalModal(true)}
-          className="flex items-center gap-2 px-6 py-2.5 bg-[#007185] hover:bg-[#005a6a] text-white rounded-full text-xs font-bold shadow-[0_4px_16px_rgba(0,113,133,0.3)] transition"
-        >
-          <CheckCircle className="w-4 h-4" />
-          Approve & Dispatch Bill
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={isSavingDraft}
+            onClick={handleSaveDraftBill}
+            className={`flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-bold border transition ${
+              isSavingDraft
+                ? 'bg-slate-200 text-slate-500 border-slate-300 cursor-not-allowed'
+                : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+            }`}
+          >
+            {isSavingDraft ? 'Saving Draft...' : 'Save as Draft'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowApprovalModal(true)}
+            className="flex items-center gap-2 px-6 py-2.5 bg-[#007185] hover:bg-[#005a6a] text-white rounded-full text-xs font-bold shadow-[0_4px_16px_rgba(0,113,133,0.3)] transition"
+          >
+            <CheckCircle className="w-4 h-4" />
+            Approve & Dispatch Bill
+          </button>
+        </div>
       </div>
     </main>
   );

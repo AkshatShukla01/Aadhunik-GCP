@@ -66,6 +66,7 @@ export function validateOwnerSiteFormData({
   ownerClientName,
   ownerLocation,
   ownerPhone,
+  ownerEmail,
   ownerTankCountInput,
   ownerTanks,
 }) {
@@ -78,6 +79,9 @@ export function validateOwnerSiteFormData({
   }
   if (ownerPhone.trim() && !validateIndianPhone(ownerPhone)) {
     errs.phone = 'Enter a valid 10-digit Indian mobile number.';
+  }
+  if (!validateEmailFormat(ownerEmail)) {
+    errs.email = 'Enter a valid email address (e.g. name@domain.com).';
   }
   const countNum = parseInt(ownerTankCountInput, 10);
   if (isNaN(countNum) || countNum < 1 || countNum > 50) {

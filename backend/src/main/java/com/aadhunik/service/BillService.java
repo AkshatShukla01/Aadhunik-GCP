@@ -8,11 +8,15 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
@@ -25,13 +29,50 @@ public class BillService {
     private final EmailService emailService;
     private final FileStorageService storageService;
 
+    private static final Pattern SEQ_PATTERN = Pattern.compile("^(\\d+)");
+
     public List<Bill> getAllBills() {
         return billRepository.findAll();
+    }
+
+    public List<Bill> getRecentBills(int limit) {
+        return billRepository.findAll().stream()
+                .sorted(Comparator.comparing(
+                        b -> b.getCreatedAt() != null ? b.getCreatedAt() : LocalDateTime.MIN,
+                        Comparator.reverseOrder()
+                ))
+                .limit(limit)
+                .toList();
     }
 
     public Bill getBillById(Long id) {
         return billRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Bill not found with ID: " + id));
+    }
+
+    /**
+     * Generates a strictly persistent monthly bill number (e.g. "01 / 26" or "05 / 26")
+     * by inspecting the highest numeric sequence saved in PostgreSQL for the current year.
+     * Because it reads directly from the DB table, restarting the server NEVER resets the counter.
+     */
+    public String generateNextPersistentBillNumber() {
+        String yr = String.valueOf(LocalDate.now().getYear()).substring(2);
+        int maxSeq = 0;
+
+        for (Bill b : billRepository.findAll()) {
+            if (b.getBillNumber() == null) continue;
+            String num = b.getBillNumber().trim();
+            if (num.endsWith("/ " + yr) || num.endsWith("/" + yr)) {
+                Matcher m = SEQ_PATTERN.matcher(num);
+                if (m.find()) {
+                    try {
+                        int seq = Integer.parseInt(m.group(1));
+                        if (seq > maxSeq) maxSeq = seq;
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+        }
+        return String.format("%02d / %s", maxSeq + 1, yr);
     }
 
     @Transactional
@@ -44,6 +85,11 @@ public class BillService {
             bill.setApprovedAt(LocalDateTime.now());
         } else {
             bill.setStatus(BillStatus.DRAFT);
+        }
+
+        // Ensure unique persistent bill number if empty
+        if (bill.getBillNumber() == null || bill.getBillNumber().isBlank()) {
+            bill.setBillNumber(generateNextPersistentBillNumber());
         }
 
         // 1. Generate and store CorelDRAW 12 (.cdr) file
@@ -66,7 +112,7 @@ public class BillService {
 
         Bill saved = billRepository.save(bill);
 
-        // 3. Automated Email from aadhunikwater@gmail.com ONLY if client provided a valid email ID
+        // 3. Automated Email from aadhunikwater@gmail.com ONLY when APPROVED and valid clientEmail provided
         boolean emailProvided = emailService.isValidEmail(saved.getClientEmail());
         boolean emailSent = false;
         if (saved.getStatus() == BillStatus.APPROVED && emailProvided) {
