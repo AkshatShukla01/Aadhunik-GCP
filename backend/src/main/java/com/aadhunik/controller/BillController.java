@@ -127,9 +127,17 @@ public class BillController {
     @Transactional
     public ResponseEntity<Map<String, String>> deleteBill(@PathVariable Long id) {
         Bill bill = billService.getBillById(id);
+        try {
+            if (bill.getPdfStoragePath() != null) {
+                Files.deleteIfExists(Path.of(bill.getPdfStoragePath()));
+            }
+            if (bill.getCdrStoragePath() != null) {
+                Files.deleteIfExists(Path.of(bill.getCdrStoragePath()));
+            }
+        } catch (Exception ignored) {}
         billRepository.delete(bill);
-        return ResponseEntity.ok(Map.of("message", "Bill deleted", "id", String.valueOf(id)));
-    }
+        return ResponseEntity.ok(Map.of("message", "Bill deleted", "id", String.valueOf(id)));}
+
 
     private String sanitizeFilename(String input) {
         if (input == null || input.isBlank()) return "Client";
