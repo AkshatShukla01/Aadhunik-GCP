@@ -147,6 +147,56 @@ export default function PublicPortal({
         </div>
       </section>
 
+      {/* About Us Section */}
+      <section
+        id="about-us"
+        aria-labelledby="about-heading"
+        className="max-w-7xl mx-auto px-4 sm:px-6"
+      >
+      <div className="bg-gradient-to-br from-sky-50/80 via-white to-slate-50 rounded-3xl border border-slate-200/90 p-8 sm:p-12 shadow-sm grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7 space-y-4">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#007185] bg-sky-100/80 px-3 py-1 rounded-full border border-sky-200">
+                About Aadhunik Water Care • Est. 2014
+              </span>
+              <h2
+                id="about-heading"
+                className="text-2xl sm:text-4xl font-black text-[#0F1111] tracking-tight leading-tight"
+              >
+                A Decade of Trust, Now Expanding Door-to-Door Across Every Indore Home.
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                Founded in <strong>2014</strong> in Juni Indore, <strong>Aadhunik Water Care Services</strong> has spent over a decade setting the benchmark for scientific, mechanized water tank cleaning. Over the years, we have earned the trust of Indore’s most prestigious commercial and educational entities—including <strong>Phoenix Citadel Mall</strong>, <strong>Brilliant Convention Centre &amp; Group</strong>, and <strong>Shri Vaishnav Group of Institutions</strong>.
+              </p>
+              <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                Building on that institutional trust, we are now expanding <strong>door-to-door across Indore</strong>—bringing the exact same 150+ bar pressure jetting, vacuum sludge extraction, and UV-C sterilization directly to residential villas, apartments, and households. Our mission is simple: <strong>make every home in Indore truly hygiene-oriented</strong>, one clean tank at a time.
+              </p>
+            </div>
+
+            <div className="lg:col-span-5 grid grid-cols-2 gap-4">
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-1">
+                <div className="text-3xl font-black text-[#007185]">2014</div>
+                <div className="text-xs font-bold text-slate-900">Year Established</div>
+                <div className="text-[11px] text-slate-500">Serving Indore for 12+ years</div>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-1">
+                <div className="text-3xl font-black text-[#0F1111]">8-Stage</div>
+                <div className="text-xs font-bold text-slate-900">Hygienic Protocol</div>
+                <div className="text-[11px] text-slate-500">Zero harsh chemical odor</div>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-1">
+                <div className="text-2xl font-black text-emerald-700">Trusted</div>
+                <div className="text-xs font-bold text-slate-900">By Indore’s Best</div>
+                <div className="text-[11px] text-slate-500">Malls, hotels &amp; campuses</div>
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-1">
+                <div className="text-2xl font-black text-[#007185]">Door-to-Door</div>
+                <div className="text-xs font-bold text-slate-900">Home Hygiene Drive</div>
+                <div className="text-[11px] text-slate-500">Across all Indore colonies</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
       {/* 8-Stage Scientific Purification Process */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
         <div>
