@@ -45,6 +45,9 @@ app:
     phone: "+919993096959"
     email: "aadhunikwater@gmail.com"
 
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000,https://aadhunikwater.com,https://www.aadhunikwater.com}
+
 
 google:
   gbp:

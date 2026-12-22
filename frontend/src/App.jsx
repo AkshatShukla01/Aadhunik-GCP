@@ -12,6 +12,7 @@ import BillErp from './components/BillErp';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import { EndTaskModal, BillApprovalModal, DeleteDraftModal, ToastNotification } from './components/Modals';
+import { apiUrl } from './config/api';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('home');
@@ -126,10 +127,10 @@ export default function App() {
   const loadAdminDataFromDb = async () => {
     try {
       const [enqRes, jobsRes, nextBillRes, recentBillsRes] = await Promise.all([
-        fetch('/api/enquiries/pending'),
-        fetch('/api/jobs'),
-        fetch('/api/bills/next-number'),
-        fetch('/api/bills/recent'),
+        fetch(apiUrl('/api/enquiries/pending')),
+        fetch(apiUrl('/api/jobs')),
+        fetch(apiUrl('/api/bills/next-number')),
+        fetch(apiUrl('/api/bills/recent')),
       ]);
       if (enqRes.ok) {
         const enqData = await enqRes.json();
@@ -188,7 +189,7 @@ export default function App() {
 
   useEffect(() => {
     const starMap = { ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5 };
-    fetch('/api/reviews')
+    fetch(apiUrl('/api/reviews'))
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data && Array.isArray(data.reviews) && data.reviews.length > 0) {
@@ -272,7 +273,7 @@ export default function App() {
 
       let savedRecord = { ...payload, id: Date.now(), tanks: cleanTanks };
       try {
-        const res = await fetch('/api/enquiries', {
+        const res = await fetch(apiUrl('/api/enquiries'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -329,7 +330,7 @@ export default function App() {
     };
 
     try {
-      const res = await fetch(`/api/enquiries/${enq.id}/approve`, { method: 'POST' });
+      const res = await fetch(apiUrl(`/api/enquiries/${enq.id}/approve`), { method: 'POST' });
       if (res.ok) {
         const dbJob = await res.json();
         createdJob = { ...dbJob, tanks: tanksList };
@@ -342,7 +343,7 @@ export default function App() {
   };
 
   const handleRejectEnquiry = async (enq) => {
-    try { await fetch(`/api/enquiries/${enq.id}`, { method: 'DELETE' }); } catch (_) {}
+    try { await fetch(apiUrl(`/api/enquiries/${enq.id}`), { method: 'DELETE' }); } catch (_) {}
     setPendingEnquiries((prev) => prev.filter((item) => item.id !== enq.id));
     triggerToast(`Rejected and deleted request from "${enq.fullName}".`);
   };
@@ -382,7 +383,7 @@ export default function App() {
 
       let savedJob = { ...newJobPayload, id: Date.now(), tanks: cleanTanks };
       try {
-        const res = await fetch('/api/jobs', {
+        const res = await fetch(apiUrl('/api/jobs'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(newJobPayload),
@@ -420,7 +421,7 @@ export default function App() {
     const updatedJob = { ...job, stage: 'Task Scheduled', scheduledDate: chosenDate };
     setJobs((prev) => prev.map((j) => (j.id === job.id ? updatedJob : j)));
     try {
-      await fetch(`/api/jobs/${job.id}/progress`, {
+      await fetch(apiUrl(`/api/jobs/${job.id}/progress`), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ stage: 'Task Scheduled', scheduledDate: chosenDate }),
@@ -434,7 +435,7 @@ export default function App() {
     const updatedJob = { ...job, scheduledDate: newDate };
     setJobs((prev) => prev.map((j) => (j.id === job.id ? updatedJob : j)));
     try {
-      await fetch(`/api/jobs/${job.id}/progress`, {
+      await fetch(apiUrl(`/api/jobs/${job.id}/progress`), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ scheduledDate: newDate }),
@@ -470,7 +471,7 @@ export default function App() {
 
     setJobs((prev) => prev.map((j) => (j.id === job.id ? updatedJob : j)));
     try {
-      await fetch(`/api/jobs/${job.id}/progress`, {
+      await fetch(apiUrl(`/api/jobs/${job.id}/progress`), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -495,7 +496,7 @@ export default function App() {
 
     setJobs((prev) => prev.map((j) => (j.id === job.id ? { ...j, stage: nextStage } : j)));
     try {
-      await fetch(`/api/jobs/${job.id}/progress`, {
+      await fetch(apiUrl(`/api/jobs/${job.id}/progress`), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ stage: nextStage }),
@@ -506,7 +507,7 @@ export default function App() {
   const confirmEndTaskWithoutBill = async () => {
     if (!endTaskConfirmJob) return;
     const job = endTaskConfirmJob;
-    try { await fetch(`/api/jobs/${job.id}/end-task`, { method: 'POST' }); } catch (_) {}
+    try { await fetch(apiUrl(`/api/jobs/${job.id}/end-task`), { method: 'POST' }); } catch (_) {}
 
     setJobs((prev) => prev.filter((j) => j.id !== job.id));
     setBilledArchive((prev) => [{ ...job, stage: 'Ended', billSourceType: 'ENDED_WITHOUT_BILL' }, ...prev]);
@@ -558,7 +559,7 @@ export default function App() {
         setBillNo(job.billNumberRef);
       } else {
         try {
-          const res = await fetch('/api/bills/next-number');
+          const res = await fetch(apiUrl('/api/bills/next-number'));
           if (res.ok) {
             const data = await res.json();
             if (data.nextBillNumber) setBillNo(data.nextBillNumber);
@@ -738,7 +739,7 @@ export default function App() {
   const handleDownloadCdr = async () => {
     const filename = getPrefixedFilename('cdr');
     try {
-      const res = await fetch('/api/bills/export-cdr', {
+      const res = await fetch(apiUrl('/api/bills/export-cdr'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(buildCurrentBillPayload('DRAFT')),
@@ -784,7 +785,7 @@ export default function App() {
     }
     if (editingBillId) {
       try {
-        const res = await fetch(`/api/bills/${editingBillId}/pdf`);
+        const res = await fetch(apiUrl(`/api/bills/${editingBillId}/pdf`));
         if (res.ok) {
           triggerBlobDownload(await res.blob(), filename);
           triggerToast(`Downloaded PDF: ${filename}`);
@@ -812,7 +813,7 @@ export default function App() {
         exactPdfBase64: capturedBase64,
       };
 
-      const res = await fetch('/api/bills', {
+      const res = await fetch(apiUrl('/api/bills'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -905,7 +906,7 @@ export default function App() {
       const target = deleteDraftConfirmBill;
       try {
         if (target.id) {
-          await fetch(`/api/bills/${target.id}`, { method: 'DELETE' });
+          await fetch(apiUrl(`/api/bills/${target.id}`), { method: 'DELETE' });
         }
       } catch (_) {}
 
@@ -941,7 +942,9 @@ export default function App() {
       };
 
       try {
-        const url = activeBillingJobId ? `/api/bills?jobId=${activeBillingJobId}` : '/api/bills';
+        const url = activeBillingJobId
+          ? apiUrl(`/api/bills?jobId=${activeBillingJobId}`)
+          : apiUrl('/api/bills');
         const res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -961,7 +964,7 @@ export default function App() {
           triggerBlobDownload(captured.pdfBlob, pdfFilename);
         } else if (backendAvailable && savedBill?.id) {
           try {
-            const pdfRes = await fetch(`/api/bills/${savedBill.id}/pdf`);
+            const pdfRes = await fetch(apiUrl(`/api/bills/${savedBill.id}/pdf`));
             if (pdfRes.ok) triggerBlobDownload(await pdfRes.blob(), pdfFilename);
           } catch (_) {}
         } else {
@@ -996,7 +999,7 @@ export default function App() {
         // Only advance billNo for a brand-new bill (never when re-sending/editing an existing bill)
         if (!wasEditingExistingBill) {
           try {
-            const nextRes = await fetch('/api/bills/next-number');
+            const nextRes = await fetch(apiUrl('/api/bills/next-number'));
             if (nextRes.ok) {
               const nextData = await nextRes.json();
               if (nextData.nextBillNumber) setBillNo(nextData.nextBillNumber);
@@ -1028,7 +1031,7 @@ export default function App() {
     e.preventDefault();
     setLoginError('');
     try {
-      const res = await fetch('/api/auth/login', {
+      const res = await fetch(apiUrl('/api/auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: loginUser, password: loginPass }),

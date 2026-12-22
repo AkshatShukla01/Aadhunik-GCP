@@ -165,10 +165,10 @@ export default function PublicPortal({
                 A Decade of Trust, Now Expanding Door-to-Door Across Every Indore Home.
               </h2>
               <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-                Founded in <strong>2014</strong> in Juni Indore, <strong>Aadhunik Water Care Services</strong> has spent over a decade setting the benchmark for scientific, mechanized water tank cleaning. Over the years, we have earned the trust of Indore’s most prestigious commercial and educational entities—including <strong>Phoenix Citadel Mall</strong>, <strong>Brilliant Convention Centre &amp; Group</strong>, and <strong>Shri Vaishnav Group of Institutions</strong>.
+                Founded in <strong>2014</strong> in Indore, <strong>Aadhunik Water Care Services</strong> has spent over a decade setting the benchmark for scientific, mechanized water tank cleaning. Over the years, we have earned the trust of Indore’s most prestigious commercial and educational entities—including malls, hotels, hospitals, and campuses.
               </p>
               <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-                Building on that institutional trust, we are now expanding <strong>door-to-door across Indore</strong>—bringing the exact same 150+ bar pressure jetting, vacuum sludge extraction, and UV-C sterilization directly to residential villas, apartments, and households. Our mission is simple: <strong>make every home in Indore truly hygiene-oriented</strong>, one clean tank at a time.
+                Building on that institutional trust, we are now expanding <strong>door-to-door across Indore</strong>—bringing the exact same 150+ bar pressure jetting, vacuum sludge extraction, and UV-C sterilization directly to residential villas, apartments, and households. Our mission is simple: <strong>make every home in Indore truly hygiene-oriented</strong>.
               </p>
             </div>
 
