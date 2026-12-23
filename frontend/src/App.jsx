@@ -15,7 +15,12 @@ import { EndTaskModal, BillApprovalModal, DeleteDraftModal, ToastNotification } 
 import { apiUrl } from './config/api';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('home');
+  const [isAdminRoute] = useState(
+    () => window.location.pathname.startsWith('/admin')
+  );
+  const [activeTab, setActiveTab] = useState(
+    () => (window.location.pathname.startsWith('/admin') ? 'kanban' : 'home')
+  );
   const todayIso = getTodayIso();
 
   // Admin Auth State
@@ -1049,6 +1054,7 @@ export default function App() {
         setActiveTab={setActiveTab}
         pendingEnquiriesCount={pendingEnquiries.length}
         isAdminAuthenticated={isAdminAuthenticated}
+        isAdminRoute={isAdminRoute}
         onLogout={() => setIsAdminAuthenticated(false)}
       />
 
@@ -1074,7 +1080,7 @@ export default function App() {
         />
       )}
 
-      {(activeTab === 'bill' || activeTab === 'kanban') && !isAdminAuthenticated && (
+      {isAdminRoute && (activeTab === 'bill' || activeTab === 'kanban') && !isAdminAuthenticated && (
         <AdminLogin
           loginUser={loginUser} setLoginUser={setLoginUser}
           loginPass={loginPass} setLoginPass={setLoginPass}
@@ -1083,7 +1089,7 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'kanban' && isAdminAuthenticated && (
+      {isAdminRoute && activeTab === 'kanban' && isAdminAuthenticated && (
         <SiteProgressBoard
           todayIso={todayIso}
           pendingEnquiries={pendingEnquiries}
@@ -1119,7 +1125,7 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'bill' && isAdminAuthenticated && (
+      {isAdminRoute && activeTab === 'bill' && isAdminAuthenticated && (
         <BillErp
           languageSelectId={languageSelectId}
           lang={lang} setLang={setLang}
