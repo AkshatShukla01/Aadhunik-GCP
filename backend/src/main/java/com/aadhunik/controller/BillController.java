@@ -23,6 +23,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
+import com.aadhunik.model.BillStatus;
+import org.springframework.http.HttpStatus;
+
 @RestController
 @RequestMapping("/api/bills")
 @RequiredArgsConstructor
@@ -127,6 +130,16 @@ public class BillController {
     @Transactional
     public ResponseEntity<Map<String, String>> deleteBill(@PathVariable Long id) {
         Bill bill = billService.getBillById(id);
+
+        // Block deletion if bill is not a DRAFT (keeps approved/dispatched bills and bill numbering safe)
+        if (bill.getStatus() != BillStatus.DRAFT) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of(
+                            "message", "Cannot delete Bill #" + bill.getBillNumber() + " (" + bill.getStatus() + "). Only DRAFT bills can be deleted.",
+                            "id", String.valueOf(id)
+                    ));
+        }
+
         try {
             if (bill.getPdfStoragePath() != null) {
                 Files.deleteIfExists(Path.of(bill.getPdfStoragePath()));
@@ -135,8 +148,11 @@ public class BillController {
                 Files.deleteIfExists(Path.of(bill.getCdrStoragePath()));
             }
         } catch (Exception ignored) {}
+
         billRepository.delete(bill);
-        return ResponseEntity.ok(Map.of("message", "Bill deleted", "id", String.valueOf(id)));}
+        billService.renumberDraftBills(); // <-- Re-numbers remaining drafts (e.g., 10/26 -> 09/26)
+        return ResponseEntity.ok(Map.of("message", "Draft bill deleted", "id", String.valueOf(id)));
+    }
 
 
     private String sanitizeFilename(String input) {

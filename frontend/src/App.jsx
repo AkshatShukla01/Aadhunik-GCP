@@ -512,12 +512,70 @@ export default function App() {
   const confirmEndTaskWithoutBill = async () => {
     if (!endTaskConfirmJob) return;
     const job = endTaskConfirmJob;
-    try { await fetch(apiUrl(`/api/jobs/${job.id}/end-task`), { method: 'POST' }); } catch (_) {}
 
+    // 1. Find any DRAFT bill linked to this job (by billNumberRef or clientName)
+    const matchingDrafts = recentBills.filter((b) => {
+      const isDraft = String(b.status || '').toUpperCase() === 'DRAFT';
+      if (!isDraft) return false;
+      const matchesBillRef = job.billNumberRef && b.billNumber === job.billNumberRef;
+      const matchesClient =
+        b.institutionName &&
+        job.clientName &&
+        b.institutionName.trim().toUpperCase() === job.clientName.trim().toUpperCase();
+      return matchesBillRef || matchesClient;
+    });
+
+    // 2. End the task in the backend
+    try {
+      await fetch(apiUrl(`/api/jobs/${job.id}/end-task`), { method: 'POST' });
+    } catch (_) {}
+
+    // 3. Delete matching DRAFT bill(s) from the DB so backend renumbers remaining drafts
+    for (const draft of matchingDrafts) {
+      if (draft.id) {
+        try {
+          await fetch(apiUrl(`/api/bills/${draft.id}`), { method: 'DELETE' });
+        } catch (_) {}
+      }
+      if (editingBillId === draft.id) {
+        setEditingBillId(null);
+      }
+    }
+
+    // 4. Update jobs and archive state
     setJobs((prev) => prev.filter((j) => j.id !== job.id));
-    setBilledArchive((prev) => [{ ...job, stage: 'Ended', billSourceType: 'ENDED_WITHOUT_BILL' }, ...prev]);
+    setBilledArchive((prev) => [
+      { ...job, stage: 'Ended', billSourceType: 'ENDED_WITHOUT_BILL' },
+      ...prev,
+    ]);
+
+    // 5. Refresh recentBills & next billNo if any draft was deleted
+    if (matchingDrafts.length > 0) {
+      try {
+        const [recentRes, nextRes] = await Promise.all([
+          fetch(apiUrl('/api/bills/recent')),
+          fetch(apiUrl('/api/bills/next-number')),
+        ]);
+        if (recentRes.ok) {
+          const recentData = await recentRes.json();
+          if (Array.isArray(recentData)) setRecentBills(recentData);
+        }
+        if (nextRes.ok) {
+          const nextData = await nextRes.json();
+          if (nextData.nextBillNumber) setBillNo(nextData.nextBillNumber);
+        }
+      } catch (_) {
+        const deletedIds = new Set(matchingDrafts.map((d) => d.id));
+        setRecentBills((prev) => prev.filter((b) => !deletedIds.has(b.id)));
+      }
+    }
+
     setEndTaskConfirmJob(null);
-    triggerToast(`Task "${job.clientName}" ended and removed from Completed section.`);
+    triggerToast(
+      matchingDrafts.length > 0
+        ? `Task "${job.clientName}" ended and its draft bill was removed.`
+        : `Task "${job.clientName}" ended and removed from Completed section.`
+    );
   };
 
   const handleGenerateBillFromJob = async (job) => {
@@ -540,7 +598,7 @@ export default function App() {
 
       if (existingDraft) {
         setActiveBillingJobId(job.id);
-        handleEditSavedBill(existingDraft);
+        await handleEditSavedBill(existingDraft);
         triggerToast(`Opened saved Draft Bill #${existingDraft.billNumber} for ${job.clientName}.`);
         return;
       }
@@ -855,9 +913,26 @@ export default function App() {
     }
   };
 
-  const handleEditSavedBill = (b) => {
+  const handleEditSavedBill = async (b) => {
+    const isDraft = String(b.status || '').toUpperCase() === 'DRAFT';
+    let billNumberToUse = b.billNumber || formatBillNumber(billSequence);
+
+    // If editing a DRAFT, sync its bill number with the latest sequential number from the DB
+    if (isDraft) {
+      try {
+        const res = await fetch(apiUrl('/api/bills/next-number'));
+        if (res.ok) {
+          const data = await res.json();
+          if (data.nextBillNumber && data.nextBillNumber !== billNumberToUse) {
+            billNumberToUse = data.nextBillNumber;
+            triggerToast(`Loaded Draft Bill and updated number to #${billNumberToUse} based on last dispatched bill.`);
+          }
+        }
+      } catch (_) {}
+    }
+
     setEditingBillId(b.id || null);
-    setBillNo(b.billNumber || formatBillNumber(billSequence));
+    setBillNo(billNumberToUse);
     setDate(b.billDate || date);
     setWoNo(b.workOrderNumber || '');
     setInstitutionName(b.institutionName || '');
@@ -903,26 +978,46 @@ export default function App() {
     setUploadedBillFile(null);
     setIsPreviewMode(false);
     setActiveTab('bill');
-    triggerToast(`Loaded Bill #${b.billNumber} for editing.`);
+    if (!isDraft || billNumberToUse === b.billNumber) {
+      triggerToast(`Loaded Bill #${billNumberToUse} for editing.`);
+    }
   };
 
     const confirmDeleteDraftBill = async () => {
       if (!deleteDraftConfirmBill) return;
       const target = deleteDraftConfirmBill;
-      try {
-        if (target.id) {
-          await fetch(apiUrl(`/api/bills/${target.id}`), { method: 'DELETE' });
+      const isDraft = String(target.status || '').toUpperCase() === 'DRAFT';
+
+      // Only delete from DB if it is strictly a DRAFT bill
+      if (isDraft) {
+        try {
+          if (target.id) {
+            const res = await fetch(apiUrl(`/api/bills/${target.id}`), { method: 'DELETE' });
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              triggerToast(errData.message || `Could not delete Bill #${target.billNumber} from DB.`);
+              setDeleteDraftConfirmBill(null);
+              return;
+            }
+          }
+        } catch (_) {
+          triggerToast(`Network error while deleting Draft Bill #${target.billNumber}.`);
+          setDeleteDraftConfirmBill(null);
+          return;
         }
-      } catch (_) {}
+        triggerToast(`Deleted Draft Bill #${target.billNumber} from DB.`);
+      } else {
+        // Approved / Dispatched bill — keep safely in DB so bill numbering never resets
+        triggerToast(`Removed Bill #${target.billNumber} from view only (kept safely in DB).`);
+      }
 
       setRecentBills((prev) =>
         prev.filter((b) => b.id !== target.id && b.billNumber !== target.billNumber)
       );
-      if (editingBillId === target.id) {
+      if (isDraft && editingBillId === target.id) {
         setEditingBillId(null);
       }
       setDeleteDraftConfirmBill(null);
-      triggerToast(`Deleted Draft Bill #${target.billNumber}.`);
     };
 
   const handleApproveBill = async () => {
@@ -931,13 +1026,15 @@ export default function App() {
     setIsDispatchingBill(true);
 
     const sourceType = uploadedBillFile ? 'SELF_CREATED_BILL' : 'SYSTEM_GENERATED';
-    const pdfFilename = getPrefixedFilename('pdf');
+    const previousBillNo = billNo;
+    let finalBillNo = billNo;
+    let pdfFilename = getPrefixedFilename('pdf');
     let savedBill = null;
     let emailSent = false;
     let backendAvailable = false;
 
     try {
-      // Close modal briefly isn't needed before capture if modal has `.no-print` — wait a tick for React to disable button
+      // Wait a tick for React to disable button
       await new Promise((resolve) => setTimeout(resolve, 60));
       const captured = await captureExactA4Pdf();
 
@@ -960,10 +1057,20 @@ export default function App() {
           const data = await res.json();
           savedBill = data?.bill || data;
           emailSent = Boolean(data?.emailSent);
+
+          // If backend assigned an updated sequential bill number, update state & notify with popup
+          if (savedBill?.billNumber && savedBill.billNumber !== previousBillNo) {
+            finalBillNo = savedBill.billNumber;
+            setBillNo(savedBill.billNumber);
+            pdfFilename = `${sanitizeFilePart(institutionName, 'Client')}_${sanitizeFilePart(finalBillNo, 'bill')}.pdf`;
+            window.alert(
+              `Bill number updated from ${previousBillNo} to ${finalBillNo} based on the last dispatched bill.`
+            );
+          }
         }
       } catch (_) {}
 
-      // If email wasn't sent (no email, invalid email, or SMTP error), download exact PDF locally with InstitutionName_BillNo.pdf
+      // If email wasn't sent (no email, invalid email, or SMTP error), download exact PDF locally
       if (!emailSent) {
         if (captured?.pdfBlob) {
           triggerBlobDownload(captured.pdfBlob, pdfFilename);
@@ -977,60 +1084,72 @@ export default function App() {
         }
       }
 
-      if (savedBill) {
-        setRecentBills((prev) => {
-          const filtered = prev.filter((b) => b.id !== savedBill.id);
-          return [savedBill, ...filtered].slice(0, 10);
-        });
+      // Refresh recentBills from DB so all renumbered drafts show their updated numbers
+      try {
+        const recentRes = await fetch(apiUrl('/api/bills/recent'));
+        if (recentRes.ok) {
+          const recentData = await recentRes.json();
+          if (Array.isArray(recentData)) setRecentBills(recentData);
+        } else if (savedBill) {
+          setRecentBills((prev) => {
+            const filtered = prev.filter((b) => b.id !== savedBill.id);
+            return [savedBill, ...filtered].slice(0, 10);
+          });
+        }
+      } catch (_) {
+        if (savedBill) {
+          setRecentBills((prev) => {
+            const filtered = prev.filter((b) => b.id !== savedBill.id);
+            return [savedBill, ...filtered].slice(0, 10);
+          });
+        }
       }
 
       if (activeBillingJobId) {
-          const targetJob = jobs.find((j) => j.id === activeBillingJobId);
-          setJobs((prev) => prev.filter((j) => j.id !== activeBillingJobId));
-          if (targetJob) {
-            setBilledArchive((prev) => [{ ...targetJob, stage: 'Billed', billSourceType: sourceType, billNumberRef: billNo }, ...prev]);
-          }
-          setActiveBillingJobId(null);
+        const targetJob = jobs.find((j) => j.id === activeBillingJobId);
+        setJobs((prev) => prev.filter((j) => j.id !== activeBillingJobId));
+        if (targetJob) {
+          setBilledArchive((prev) => [{ ...targetJob, stage: 'Billed', billSourceType: sourceType, billNumberRef: finalBillNo }, ...prev]);
         }
-
-        // === REPLACE FROM HERE ===
-        const wasEditingExistingBill = Boolean(editingBillId);
-
-        // Keep the bill's saved ID so re-clicking Dispatch updates the same bill instead of creating a duplicate
-        if (savedBill?.id) {
-          setEditingBillId(savedBill.id);
-        }
-
-        // Only advance billNo for a brand-new bill (never when re-sending/editing an existing bill)
-        if (!wasEditingExistingBill) {
-          try {
-            const nextRes = await fetch(apiUrl('/api/bills/next-number'));
-            if (nextRes.ok) {
-              const nextData = await nextRes.json();
-              if (nextData.nextBillNumber) setBillNo(nextData.nextBillNumber);
-            }
-          } catch (_) {
-            const nextSeq = billSequence + 1;
-            setBillSequence(nextSeq);
-            setBillNo(formatBillNumber(nextSeq));
-          }
-        }
-
-        setShowApprovalModal(false);
-        // === TO HERE ===
-
-        if (emailSent) {
-          triggerToast(`Bill Approved & emailed (${pdfFilename}) to ${email.trim()}!`);
-        } else if (email && email.trim()) {
-          triggerToast(`Bill Approved! Email failed — downloaded ${pdfFilename} locally.`);
-        } else {
-          triggerToast(`Bill Approved! No email provided — downloaded ${pdfFilename} locally.`);
-        }
-      } finally {
-        setIsDispatchingBill(false);
-        approveLockRef.current = false;
+        setActiveBillingJobId(null);
       }
-    };
+
+      const wasEditingExistingBill = Boolean(editingBillId);
+
+      // Keep the bill's saved ID so re-clicking Dispatch updates the same bill instead of creating a duplicate
+      if (savedBill?.id) {
+        setEditingBillId(savedBill.id);
+      }
+
+      // Only advance billNo for a brand-new bill (never when re-sending/editing an existing bill)
+      if (!wasEditingExistingBill) {
+        try {
+          const nextRes = await fetch(apiUrl('/api/bills/next-number'));
+          if (nextRes.ok) {
+            const nextData = await nextRes.json();
+            if (nextData.nextBillNumber) setBillNo(nextData.nextBillNumber);
+          }
+        } catch (_) {
+          const nextSeq = billSequence + 1;
+          setBillSequence(nextSeq);
+          setBillNo(formatBillNumber(nextSeq));
+        }
+      }
+
+      setShowApprovalModal(false);
+
+      if (emailSent) {
+        triggerToast(`Bill #${finalBillNo} Approved & emailed (${pdfFilename}) to ${email.trim()}!`);
+      } else if (email && email.trim()) {
+        triggerToast(`Bill #${finalBillNo} Approved! Email failed — downloaded ${pdfFilename} locally.`);
+      } else {
+        triggerToast(`Bill #${finalBillNo} Approved! No email provided — downloaded ${pdfFilename} locally.`);
+      }
+    } finally {
+      setIsDispatchingBill(false);
+      approveLockRef.current = false;
+    }
+  };
 
   const handleAdminLogin = async (e) => {
     e.preventDefault();
@@ -1047,10 +1166,11 @@ export default function App() {
     else setLoginError('Invalid credentials. Use admin / aadhunik@2026');
   };
 
+  const showAdminNav = isAdminAuthenticated && isAdminRoute;
   return (
     <div className="min-h-screen bg-white text-zinc-950 font-sans">
       <Header
-        activeTab={activeTab}
+        activeTab={activeTab} 
         setActiveTab={setActiveTab}
         pendingEnquiriesCount={pendingEnquiries.length}
         isAdminAuthenticated={isAdminAuthenticated}
@@ -1060,6 +1180,7 @@ export default function App() {
 
       {activeTab === 'home' && (
         <PublicPortal
+          showHeroBadge={showAdminNav}
           liveGoogleReviews={liveGoogleReviews}
           todayIso={todayIso}
           enqName={enqName} setEnqName={setEnqName}

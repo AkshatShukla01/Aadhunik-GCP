@@ -18,6 +18,14 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.aadhunik.model.Bill;
+import com.aadhunik.model.BillStatus;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Year;
+import java.util.Comparator;
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -136,5 +144,58 @@ public class BillService {
         String path = storageService.saveFile(filename, fileContent);
         bill.setCdrStoragePath(path);
         return billRepository.save(bill);
+    }
+
+    // In BillService.java
+    public boolean deleteDraftBill(Long id) {
+        Bill bill = billRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Bill not found with id: " + id));
+
+        // Block deletion if bill is NOT a DRAFT (e.g., APPROVED / dispatched / emailed)
+        if (bill.getStatus() != BillStatus.DRAFT) {
+            throw new IllegalStateException(
+                    "Cannot delete Bill #" + bill.getBillNumber() + " because it is already " + bill.getStatus() + ". Only DRAFT bills can be deleted."
+            );
+        }
+
+        billRepository.delete(bill);
+        return true;
+    }
+
+    @Transactional
+    public void renumberDraftBills() {
+        String yearSuffix = String.valueOf(Year.now().getValue()).substring(2); // e.g., "26"
+
+        // 1. Find the highest sequence number among APPROVED (dispatched/downloaded) bills for this year
+        List<Bill> allBills = billRepository.findAll();
+        int maxApprovedSeq = allBills.stream()
+                .filter(b -> b.getStatus() != BillStatus.DRAFT)
+                .map(Bill::getBillNumber)
+                .filter(num -> num != null && num.endsWith("/" + yearSuffix))
+                .mapToInt(num -> {
+                    try {
+                        return Integer.parseInt(num.split("/")[0].trim());
+                    } catch (Exception e) {
+                        return 0;
+                    }
+                })
+                .max()
+                .orElse(0);
+
+        // 2. Get all remaining DRAFT bills sorted in creation order (by id ascending)
+        List<Bill> draftBills = allBills.stream()
+                .filter(b -> b.getStatus() == BillStatus.DRAFT)
+                .sorted(Comparator.comparing(Bill::getId))
+                .toList();
+
+        // 3. Re-assign sequential numbers starting right after maxApprovedSeq
+        int nextSeq = maxApprovedSeq + 1;
+        for (Bill draft : draftBills) {
+            String newBillNumber = String.format("%02d/%s", nextSeq++, yearSuffix);
+            if (!newBillNumber.equals(draft.getBillNumber())) {
+                draft.setBillNumber(newBillNumber);
+                billRepository.save(draft);
+            }
+        }
     }
 }

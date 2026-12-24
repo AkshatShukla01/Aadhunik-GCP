@@ -20,6 +20,7 @@ const FALLBACK_REVIEWS = [
 ];
 
 export default function PublicPortal({
+  showHeroBadge = false,
   liveGoogleReviews,
   todayIso,
   enqName, setEnqName,
@@ -44,10 +45,12 @@ export default function PublicPortal({
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
             <div className="lg:col-span-7 space-y-6">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-sky-100/80 border border-sky-200 text-[#007185] text-xs font-bold tracking-wide">
-                <Sparkles className="w-3.5 h-3.5 text-[#007185]" />
-                <span>8-Stage Certified Mechanized Decontamination • साफ़ जल, सुरक्षित कल</span>
-              </div>
+              {showHeroBadge && (
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-sky-100/80 border border-sky-200 text-[#007185] text-xs font-bold tracking-wide">
+                  <Sparkles className="w-3.5 h-3.5 text-[#007185]" />
+                  <span>8-Stage Certified Mechanized Decontamination • साफ़ जल, सुरक्षित कल</span>
+                </div>
+              )}
 
               <h1 className="text-4xl sm:text-6xl font-black text-[#0F1111] tracking-tight leading-[1.08]">
                 Pure, Laboratory-Grade Water for Your Entire Facility.
