@@ -51,7 +51,7 @@ app:
     phone: "+919993096959"
     email: ${OWNER_EMAIL:aadhunikwater@gmail.com}
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000,https://aadhunikwater.com,https://www.aadhunikwater.com}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000,https://aadhunikwater.in,https://www.aadhunikwater.in,https://*.vercel.app}
 
 google:
   gbp:

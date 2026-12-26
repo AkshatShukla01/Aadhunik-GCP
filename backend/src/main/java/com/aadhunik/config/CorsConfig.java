@@ -11,7 +11,7 @@ import java.util.Arrays;
 @Configuration
 public class CorsConfig {
 
-    @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000,https://aadhunikwater.com,https://www.aadhunikwater.com,https://*.vercel.app}")
+    @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000,https://aadhunikwater.in,https://www.aadhunikwater.in,https://*.vercel.app}")
     private String allowedOrigins;
 
     @Bean
