@@ -1168,7 +1168,7 @@ export default function App() {
       if (res.ok) { setIsAdminAuthenticated(true); return; }
     } catch (_) {}
     if (loginUser === 'admin' && loginPass === 'aadhunik@2026') setIsAdminAuthenticated(true);
-    else setLoginError('Invalid credentials. Use admin / aadhunik@2026');
+    else setLoginError('Invalid credentials. Please try again.');
   };
 
   const showAdminNav = isAdminAuthenticated && isAdminRoute;
