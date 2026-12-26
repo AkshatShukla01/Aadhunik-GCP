@@ -62,10 +62,6 @@ export default function AdminLogin({
           >
             Sign In to Admin Portal
           </button>
-          <div className="text-[11px] text-center text-slate-500 pt-1">
-            Default credentials: <span className="font-mono font-bold text-slate-800">admin</span> /{' '}
-            <span className="font-mono font-bold text-slate-800">aadhunik@2026</span>
-          </div>
         </form>
       </div>
     </main>
