@@ -10,7 +10,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.Year;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -62,6 +61,8 @@ public class BillService {
         for (Bill b : billRepository.findAll()) {
             if (b.getStatus() == BillStatus.DRAFT || b.getBillNumber() == null) continue;
             String num = b.getBillNumber().trim();
+            if (num.startsWith("DRAFT-")) continue;
+
             if (num.endsWith("/ " + yr) || num.endsWith("/" + yr)) {
                 Matcher m = SEQ_PATTERN.matcher(num);
                 if (m.find()) {
@@ -85,9 +86,14 @@ public class BillService {
         if (bill.getStatus() == BillStatus.APPROVED) {
             bill.setApprovedAt(LocalDateTime.now());
 
-            // Check if another APPROVED bill already claimed this bill number in between
+            // Always assign a real sequential number if it's currently a DRAFT-* placeholder, blank,
+            // or already claimed by another APPROVED bill
             String requestedNum = bill.getBillNumber();
-            boolean takenByOtherApproved = requestedNum != null && !requestedNum.isBlank()
+            boolean isDraftPlaceholder = requestedNum == null
+                    || requestedNum.isBlank()
+                    || requestedNum.trim().startsWith("DRAFT-");
+
+            boolean takenByOtherApproved = !isDraftPlaceholder
                     && billRepository.findAll().stream()
                     .anyMatch(existing -> existing.getStatus() == BillStatus.APPROVED
                             && !existing.getId().equals(bill.getId())
@@ -95,14 +101,23 @@ public class BillService {
                             existing.getBillNumber() != null ? existing.getBillNumber().trim().replace(" ", "") : ""
                     ));
 
-            if (requestedNum == null || requestedNum.isBlank() || takenByOtherApproved) {
+            if (isDraftPlaceholder || takenByOtherApproved) {
                 bill.setBillNumber(generateNextPersistentBillNumber());
             }
         } else {
             bill.setStatus(BillStatus.DRAFT);
-            // Only assign a number if this draft doesn't have one yet (editing keeps its existing number)
-            if (bill.getBillNumber() == null || bill.getBillNumber().isBlank()) {
-                bill.setBillNumber(generateNextPersistentBillNumber());
+
+            // If editing an existing draft, KEEP its existing DRAFT-* number
+            if (bill.getId() != null) {
+                Bill existing = billRepository.findById(bill.getId()).orElse(null);
+                if (existing != null && existing.getBillNumber() != null && existing.getBillNumber().startsWith("DRAFT-")) {
+                    bill.setBillNumber(existing.getBillNumber());
+                } else {
+                    bill.setBillNumber("DRAFT-" + (System.currentTimeMillis() % 1000000));
+                }
+            } else {
+                // Brand-new draft gets a unique DRAFT-* identifier so multiple drafts never clash
+                bill.setBillNumber("DRAFT-" + (System.currentTimeMillis() % 1000000));
             }
         }
 
@@ -126,7 +141,7 @@ public class BillService {
 
         Bill saved = billRepository.save(bill);
 
-        // 3. Automated Email from aadhunikwater@gmail.com ONLY when APPROVED and valid clientEmail provided
+        // 3. Automated Email ONLY when APPROVED and valid clientEmail provided
         boolean emailProvided = emailService.isValidEmail(saved.getClientEmail());
         boolean emailSent = false;
         if (saved.getStatus() == BillStatus.APPROVED && emailProvided) {
@@ -164,39 +179,5 @@ public class BillService {
 
         billRepository.delete(bill);
         return true;
-    }
-
-    @Transactional
-    public void renumberDraftBills() {
-        String yearSuffix = String.valueOf(Year.now().getValue()).substring(2);
-
-        List<Bill> allBills = billRepository.findAll();
-        int maxApprovedSeq = allBills.stream()
-                .filter(b -> b.getStatus() != BillStatus.DRAFT)
-                .map(Bill::getBillNumber)
-                .filter(num -> num != null && (num.trim().endsWith("/ " + yearSuffix) || num.trim().endsWith("/" + yearSuffix)))
-                .mapToInt(num -> {
-                    try {
-                        return Integer.parseInt(num.split("/")[0].trim());
-                    } catch (Exception e) {
-                        return 0;
-                    }
-                })
-                .max()
-                .orElse(0);
-
-        List<Bill> draftBills = allBills.stream()
-                .filter(b -> b.getStatus() == BillStatus.DRAFT)
-                .sorted(Comparator.comparing(Bill::getId))
-                .toList();
-
-        int nextSeq = maxApprovedSeq + 1;
-        for (Bill draft : draftBills) {
-            String newBillNumber = String.format("%02d / %s", nextSeq++, yearSuffix);
-            if (!newBillNumber.equals(draft.getBillNumber())) {
-                draft.setBillNumber(newBillNumber);
-                billRepository.save(draft);
-            }
-        }
     }
 }

@@ -863,7 +863,6 @@ export default function App() {
     if (isSavingDraft) return;
     setIsSavingDraft(true);
     try {
-      // Save draft cleanly without blocking on heavy canvas capture if it fails
       let capturedBase64 = null;
       try {
         const captured = await captureExactA4Pdf();
@@ -887,27 +886,36 @@ export default function App() {
         const savedBill = data?.bill || data;
         if (savedBill?.id) setEditingBillId(savedBill.id);
         setRecentBills((prev) => {
-          const filtered = prev.filter((b) => b.id !== savedBill.id && b.billNumber !== savedBill.billNumber);
-          return [savedBill, ...filtered].slice(0, 10);
+          const filtered = prev.filter((b) => b.id !== savedBill.id);
+          return [savedBill, ...filtered].slice(0, 20);
         });
         triggerToast(`Draft Bill #${savedBill.billNumber || billNo} saved successfully!`);
       } else {
         const errText = await res.text().catch(() => '');
-        // Save locally into Recent Bills list so work isn't lost even if backend rejected
-        const localDraft = { ...draftPayload, id: editingBillId || Date.now(), status: 'DRAFT' };
+        const localDraft = {
+          ...draftPayload,
+          id: editingBillId || Date.now(),
+          billNumber: editingBillId ? billNo : `DRAFT-${Date.now() % 100000}`,
+          status: 'DRAFT',
+        };
         setRecentBills((prev) => {
-          const filtered = prev.filter((b) => b.id !== localDraft.id && b.billNumber !== localDraft.billNumber);
-          return [localDraft, ...filtered].slice(0, 10);
+          const filtered = prev.filter((b) => b.id !== localDraft.id);
+          return [localDraft, ...filtered].slice(0, 20);
         });
         triggerToast(`Draft saved locally (server returned ${res.status}${errText ? ': check backend logs' : ''}).`);
       }
     } catch (_) {
-      const localDraft = { ...buildCurrentBillPayload('DRAFT'), id: editingBillId || Date.now(), status: 'DRAFT' };
+      const localDraft = {
+        ...buildCurrentBillPayload('DRAFT'),
+        id: editingBillId || Date.now(),
+        billNumber: editingBillId ? billNo : `DRAFT-${Date.now() % 100000}`,
+        status: 'DRAFT',
+      };
       setRecentBills((prev) => {
-        const filtered = prev.filter((b) => b.id !== localDraft.id && b.billNumber !== localDraft.billNumber);
-        return [localDraft, ...filtered].slice(0, 10);
+        const filtered = prev.filter((b) => b.id !== localDraft.id);
+        return [localDraft, ...filtered].slice(0, 20);
       });
-      triggerToast(`Draft Bill #${billNo} saved locally (backend offline).`);
+      triggerToast(`Draft Bill saved locally (backend offline).`);
     } finally {
       setIsSavingDraft(false);
     }
@@ -915,7 +923,18 @@ export default function App() {
 
   const handleEditSavedBill = async (b) => {
     const isDraft = String(b.status || '').toUpperCase() === 'DRAFT';
-    const billNumberToUse = b.billNumber || formatBillNumber(billSequence);
+    let billNumberToUse = b.billNumber || formatBillNumber(billSequence);
+
+    // For a draft, show the next real sequential bill number based on the last APPROVED bill
+    if (isDraft) {
+      try {
+        const res = await fetch(apiUrl('/api/bills/next-number'));
+        if (res.ok) {
+          const data = await res.json();
+          if (data.nextBillNumber) billNumberToUse = data.nextBillNumber;
+        }
+      } catch (_) {}
+    }
 
     setEditingBillId(b.id || null);
     setBillNo(billNumberToUse);
@@ -966,7 +985,7 @@ export default function App() {
     setActiveTab('bill');
     triggerToast(
       isDraft
-        ? `Loaded Draft Bill #${billNumberToUse} for editing.`
+        ? `Loaded Draft (${b.billNumber}) — will dispatch as Bill #${billNumberToUse}.`
         : `Loaded Bill #${billNumberToUse} for editing.`
     );
   };
@@ -999,9 +1018,7 @@ export default function App() {
         triggerToast(`Removed Bill #${target.billNumber} from view only (kept safely in DB).`);
       }
 
-      setRecentBills((prev) =>
-        prev.filter((b) => b.id !== target.id && b.billNumber !== target.billNumber)
-      );
+      setRecentBills((prev) => prev.filter((b) => b.id !== target.id));
       if (isDraft && editingBillId === target.id) {
         setEditingBillId(null);
       }
