@@ -150,7 +150,6 @@ public class BillController {
         } catch (Exception ignored) {}
 
         billRepository.delete(bill);
-        billService.renumberDraftBills(); // <-- Re-numbers remaining drafts (e.g., 10/26 -> 09/26)
         return ResponseEntity.ok(Map.of("message", "Draft bill deleted", "id", String.valueOf(id)));
     }
 
