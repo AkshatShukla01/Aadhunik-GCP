@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.Year;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -17,14 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import com.aadhunik.model.Bill;
-import com.aadhunik.model.BillStatus;
-import org.springframework.transaction.annotation.Transactional;
-
-import java.time.Year;
-import java.util.Comparator;
-import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -59,16 +52,15 @@ public class BillService {
     }
 
     /**
-     * Generates a strictly persistent monthly bill number (e.g. "01 / 26" or "05 / 26")
-     * by inspecting the highest numeric sequence saved in PostgreSQL for the current year.
-     * Because it reads directly from the DB table, restarting the server NEVER resets the counter.
+     * Generates the next persistent bill number (e.g. "04 / 26") based ONLY on
+     * APPROVED (dispatched) bills for the current year, so drafts never inflate the counter.
      */
     public String generateNextPersistentBillNumber() {
         String yr = String.valueOf(LocalDate.now().getYear()).substring(2);
         int maxSeq = 0;
 
         for (Bill b : billRepository.findAll()) {
-            if (b.getBillNumber() == null) continue;
+            if (b.getStatus() == BillStatus.DRAFT || b.getBillNumber() == null) continue;
             String num = b.getBillNumber().trim();
             if (num.endsWith("/ " + yr) || num.endsWith("/" + yr)) {
                 Matcher m = SEQ_PATTERN.matcher(num);
@@ -89,15 +81,29 @@ public class BillService {
             bill.setCreatedAt(LocalDateTime.now());
         }
         bill.setPurgeDueDate(LocalDateTime.now().plusDays(15));
+
         if (bill.getStatus() == BillStatus.APPROVED) {
             bill.setApprovedAt(LocalDateTime.now());
+
+            // Check if another APPROVED bill already claimed this bill number in between
+            String requestedNum = bill.getBillNumber();
+            boolean takenByOtherApproved = requestedNum != null && !requestedNum.isBlank()
+                    && billRepository.findAll().stream()
+                    .anyMatch(existing -> existing.getStatus() == BillStatus.APPROVED
+                            && !existing.getId().equals(bill.getId())
+                            && requestedNum.trim().replace(" ", "").equalsIgnoreCase(
+                            existing.getBillNumber() != null ? existing.getBillNumber().trim().replace(" ", "") : ""
+                    ));
+
+            if (requestedNum == null || requestedNum.isBlank() || takenByOtherApproved) {
+                bill.setBillNumber(generateNextPersistentBillNumber());
+            }
         } else {
             bill.setStatus(BillStatus.DRAFT);
-        }
-
-        // Ensure unique persistent bill number if empty
-        if (bill.getBillNumber() == null || bill.getBillNumber().isBlank()) {
-            bill.setBillNumber(generateNextPersistentBillNumber());
+            // Only assign a number if this draft doesn't have one yet (editing keeps its existing number)
+            if (bill.getBillNumber() == null || bill.getBillNumber().isBlank()) {
+                bill.setBillNumber(generateNextPersistentBillNumber());
+            }
         }
 
         // 1. Generate and store CorelDRAW 12 (.cdr) file
@@ -146,12 +152,10 @@ public class BillService {
         return billRepository.save(bill);
     }
 
-    // In BillService.java
     public boolean deleteDraftBill(Long id) {
         Bill bill = billRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Bill not found with id: " + id));
 
-        // Block deletion if bill is NOT a DRAFT (e.g., APPROVED / dispatched / emailed)
         if (bill.getStatus() != BillStatus.DRAFT) {
             throw new IllegalStateException(
                     "Cannot delete Bill #" + bill.getBillNumber() + " because it is already " + bill.getStatus() + ". Only DRAFT bills can be deleted."
@@ -164,14 +168,13 @@ public class BillService {
 
     @Transactional
     public void renumberDraftBills() {
-        String yearSuffix = String.valueOf(Year.now().getValue()).substring(2); // e.g., "26"
+        String yearSuffix = String.valueOf(Year.now().getValue()).substring(2);
 
-        // 1. Find the highest sequence number among APPROVED (dispatched/downloaded) bills for this year
         List<Bill> allBills = billRepository.findAll();
         int maxApprovedSeq = allBills.stream()
                 .filter(b -> b.getStatus() != BillStatus.DRAFT)
                 .map(Bill::getBillNumber)
-                .filter(num -> num != null && num.endsWith("/" + yearSuffix))
+                .filter(num -> num != null && (num.trim().endsWith("/ " + yearSuffix) || num.trim().endsWith("/" + yearSuffix)))
                 .mapToInt(num -> {
                     try {
                         return Integer.parseInt(num.split("/")[0].trim());
@@ -182,16 +185,14 @@ public class BillService {
                 .max()
                 .orElse(0);
 
-        // 2. Get all remaining DRAFT bills sorted in creation order (by id ascending)
         List<Bill> draftBills = allBills.stream()
                 .filter(b -> b.getStatus() == BillStatus.DRAFT)
                 .sorted(Comparator.comparing(Bill::getId))
                 .toList();
 
-        // 3. Re-assign sequential numbers starting right after maxApprovedSeq
         int nextSeq = maxApprovedSeq + 1;
         for (Bill draft : draftBills) {
-            String newBillNumber = String.format("%02d/%s", nextSeq++, yearSuffix);
+            String newBillNumber = String.format("%02d / %s", nextSeq++, yearSuffix);
             if (!newBillNumber.equals(draft.getBillNumber())) {
                 draft.setBillNumber(newBillNumber);
                 billRepository.save(draft);

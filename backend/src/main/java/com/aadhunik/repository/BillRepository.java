@@ -14,4 +14,5 @@ public interface BillRepository extends JpaRepository<Bill, Long> {
     Optional<Bill> findByBillNumber(String billNumber);
     List<Bill> findByStatusAndCreatedAtBefore(BillStatus status, LocalDateTime threshold);
     List<Bill> findByStatusOrderByCreatedAtDesc(BillStatus status);
+    boolean existsByBillNumberAndStatus(String billNumber, String status);
 }

@@ -915,21 +915,7 @@ export default function App() {
 
   const handleEditSavedBill = async (b) => {
     const isDraft = String(b.status || '').toUpperCase() === 'DRAFT';
-    let billNumberToUse = b.billNumber || formatBillNumber(billSequence);
-
-    // If editing a DRAFT, sync its bill number with the latest sequential number from the DB
-    if (isDraft) {
-      try {
-        const res = await fetch(apiUrl('/api/bills/next-number'));
-        if (res.ok) {
-          const data = await res.json();
-          if (data.nextBillNumber && data.nextBillNumber !== billNumberToUse) {
-            billNumberToUse = data.nextBillNumber;
-            triggerToast(`Loaded Draft Bill and updated number to #${billNumberToUse} based on last dispatched bill.`);
-          }
-        }
-      } catch (_) {}
-    }
+    const billNumberToUse = b.billNumber || formatBillNumber(billSequence);
 
     setEditingBillId(b.id || null);
     setBillNo(billNumberToUse);
@@ -978,9 +964,11 @@ export default function App() {
     setUploadedBillFile(null);
     setIsPreviewMode(false);
     setActiveTab('bill');
-    if (!isDraft || billNumberToUse === b.billNumber) {
-      triggerToast(`Loaded Bill #${billNumberToUse} for editing.`);
-    }
+    triggerToast(
+      isDraft
+        ? `Loaded Draft Bill #${billNumberToUse} for editing.`
+        : `Loaded Bill #${billNumberToUse} for editing.`
+    );
   };
 
     const confirmDeleteDraftBill = async () => {
