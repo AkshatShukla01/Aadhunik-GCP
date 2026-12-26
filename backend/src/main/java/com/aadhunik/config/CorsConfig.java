@@ -11,7 +11,7 @@ import java.util.Arrays;
 @Configuration
 public class CorsConfig {
 
-    @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000,https://aadhunikwater.com,https://www.aadhunikwater.com}")
+    @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000,https://aadhunikwater.com,https://www.aadhunikwater.com,https://*.vercel.app}")
     private String allowedOrigins;
 
     @Bean
@@ -25,7 +25,7 @@ public class CorsConfig {
                         .toArray(String[]::new);
 
                 registry.addMapping("/api/**")
-                        .allowedOrigins(origins)
+                        .allowedOriginPatterns(origins)
                         .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
                         .allowedHeaders("*")
                         .exposedHeaders("Content-Disposition")
