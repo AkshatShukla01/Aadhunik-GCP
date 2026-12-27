@@ -30,8 +30,11 @@ public class EmailService {
     @Value("${BREVO_API_KEY:}")
     private String brevoApiKey;
 
-    @Value("${app.owner.email:aadhunikwater@gmail.com}")
+    @Value("${app.owner.email:admin@aadhunikwater.in}")
     private String fromEmail;
+
+    @Value("${app.owner.reply-to-email:aadhunikwater@gmail.com}")
+    private String replyToEmail;
 
     private static final String BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$");
@@ -80,6 +83,10 @@ public class EmailService {
                     "sender", Map.of(
                             "name", "Aadhunik Water Care Services",
                             "email", fromEmail
+                    ),
+                    "replyTo", Map.of(
+                            "name", "Aadhunik Water Care Services",
+                            "email", replyToEmail
                     ),
                     "to", List.of(Map.of(
                             "email", recipient.trim()

@@ -49,7 +49,8 @@ app:
     upload-dir: ./uploads/bills
   owner:
     phone: "+919993096959"
-    email: ${OWNER_EMAIL:aadhunikwater@gmail.com}
+    email: ${APP_OWNER_EMAIL:admin@aadhunikwater.in}
+    reply-to-email: ${APP_REPLY_TO_EMAIL:aadhunikwater@gmail.com}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000,https://aadhunikwater.in,https://www.aadhunikwater.in,https://*.vercel.app}
 
