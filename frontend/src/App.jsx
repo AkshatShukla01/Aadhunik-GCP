@@ -255,33 +255,42 @@ export default function App() {
       return;
     }
 
+    const cleanTanks = enqTanks.map((tk) => ({ type: tk.type, size: tk.size.trim(), completed: false, doneToday: false }));
+    const digits = enqPhone.replace(/[^0-9]/g, '');
+    const normalizedPhone = digits.length > 10 ? digits.slice(-10) : digits;
+    const submissionToken = `ENQ-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    const payload = {
+      submissionToken,
+      fullName: enqName.trim(),
+      phone: normalizedPhone,
+      email: enqEmail.trim(),
+      address: enqAddress.trim(),
+      propertyCategory: enqCategory,
+      tanksJson: JSON.stringify(cleanTanks),
+      totalTanks: cleanTanks.length,
+      preferredDate: enqDate || 'Flexible',
+      status: 'PENDING',
+    };
+
+    // 1. Open WhatsApp immediately inside the click event so pop-up blockers don't stop it
+    const tankSummary = cleanTanks.map((tk, idx) => `Tank ${idx + 1}: ${tk.type} (${tk.size})`).join(', ');
+    const waText = encodeURIComponent(
+      `New Tank Cleaning Enquiry - Aadhunik Water Care\nName: ${payload.fullName}\nPhone: ${payload.phone}\nAddress: ${payload.address}\nProperty: ${payload.propertyCategory}\nTotal Tanks: ${payload.totalTanks}\nDetails: ${tankSummary}\nPreferred Date: ${payload.preferredDate}`
+    );
+    window.open(`https://wa.me/919993096959?text=${waText}`, '_blank', 'noopener,noreferrer');
+
+    // 2. Submit to backend in parallel
     enqSubmitLockRef.current = true;
     setIsSubmittingEnquiry(true);
     try {
-      const cleanTanks = enqTanks.map((tk) => ({ type: tk.type, size: tk.size.trim(), completed: false, doneToday: false }));
-      const digits = enqPhone.replace(/[^0-9]/g, '');
-      const normalizedPhone = digits.length > 10 ? digits.slice(-10) : digits;
-      const submissionToken = `ENQ-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-      const payload = {
-        submissionToken,
-        fullName: enqName.trim(),
-        phone: normalizedPhone,
-        email: enqEmail.trim(),
-        address: enqAddress.trim(),
-        propertyCategory: enqCategory,
-        tanksJson: JSON.stringify(cleanTanks),
-        totalTanks: cleanTanks.length,
-        preferredDate: enqDate || 'Flexible',
-        status: 'PENDING',
-      };
-
       let savedRecord = { ...payload, id: Date.now(), tanks: cleanTanks };
       try {
         const res = await fetch(apiUrl('/api/enquiries'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
+          keepalive: true,
         });
         if (res.ok) {
           const dbSaved = await res.json();
@@ -294,12 +303,6 @@ export default function App() {
       } catch (_) {}
 
       setPendingEnquiries((prev) => (prev.some((item) => item.submissionToken === submissionToken) ? prev : [savedRecord, ...prev]));
-
-      const tankSummary = cleanTanks.map((tk, idx) => `Tank ${idx + 1}: ${tk.type} (${tk.size})`).join(', ');
-      const waText = encodeURIComponent(
-        `New Tank Cleaning Enquiry - Aadhunik Water Care\nName: ${payload.fullName}\nPhone: ${payload.phone}\nAddress: ${payload.address}\nProperty: ${payload.propertyCategory}\nTotal Tanks: ${payload.totalTanks}\nDetails: ${tankSummary}\nPreferred Date: ${payload.preferredDate}`
-      );
-      window.open(`https://wa.me/919993096959?text=${waText}`, '_blank', 'noopener,noreferrer');
 
       setEnqSubmitted(true);
       setEnqErrors({});
