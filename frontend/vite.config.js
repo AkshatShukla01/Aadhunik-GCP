@@ -14,7 +14,7 @@ export default defineConfig({
       manifest: {
         name: 'Aadhunik Admin ERP',
         short_name: 'Aadhunik Admin',
-        start_url: '/admin',
+        start_url: '/adminzone',
         display: 'standalone',
         theme_color: '#0F1111',
         background_color: '#ffffff',

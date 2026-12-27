@@ -16,10 +16,10 @@ import { apiUrl } from './config/api';
 
 export default function App() {
   const [isAdminRoute] = useState(
-    () => window.location.pathname.startsWith('/admin')
+    () => window.location.pathname.startsWith('/adminzone')
   );
   const [activeTab, setActiveTab] = useState(
-    () => (window.location.pathname.startsWith('/admin') ? 'kanban' : 'home')
+    () => (window.location.pathname.startsWith('/adminzone') ? 'kanban' : 'home')
   );
   const todayIso = getTodayIso();
 
@@ -1165,10 +1165,14 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: loginUser, password: loginPass }),
       });
-      if (res.ok) { setIsAdminAuthenticated(true); return; }
-    } catch (_) {}
-    if (loginUser === 'admin' && loginPass === 'aadhunik@2026') setIsAdminAuthenticated(true);
-    else setLoginError('Invalid credentials. Please try again.');
+      if (res.ok) {
+        setIsAdminAuthenticated(true);
+        return;
+      }
+      setLoginError('Invalid username or password.');
+    } catch (_) {
+      setLoginError('Could not reach server. Please try again.');
+    }
   };
 
   const showAdminNav = isAdminAuthenticated && isAdminRoute;

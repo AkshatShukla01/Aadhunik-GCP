@@ -104,7 +104,7 @@ export default function PublicPortal({
                     <Award className="w-5 h-5 text-emerald-700" />
                   </div>
                   <div>
-                    <div className="text-[11px] font-bold text-slate-900 leading-tight">ISO-Standard Protocol</div>
+                    <div className="text-[11px] font-bold text-slate-900 leading-tight">WHO-Standard Protocol</div>
                     <div className="text-[10px] text-slate-600 font-medium">Active Bio-Oxidizing Shield</div>
                   </div>
                 </div>

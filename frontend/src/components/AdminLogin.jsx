@@ -32,7 +32,7 @@ export default function AdminLogin({
               required
               value={loginUser}
               onChange={(e) => setLoginUser(e.target.value)}
-              placeholder="admin"
+              placeholder="username"
               className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-950 focus:outline-[#007185]"
             />
           </div>
